@@ -16,7 +16,7 @@ from components.episode_buffer import EpisodeBatch, ReplayBuffer
 from components.transforms import OneHot
 from controllers import REGISTRY as controllers
 from learners.q_learner import QLearner
-from learners.qmix_lbf_learner import LBFQMIXLearner, finite_episode_returns, terminal_credit_rewards
+from learners.qmix_lbf_learner import LBFQMIXLearner, finite_episode_returns, episode_credit_rewards
 from utils.logging import Logger
 
 
@@ -95,6 +95,7 @@ def test_prescribed_settings_and_matched_architectures(tmp_path):
     assert baseline.use_rnn and baseline.obs_last_action and baseline.obs_agent_id
     for method in ("maca_qmix_aux", "maca_qmix_sum"):
         shaped = arguments(tmp_path, method)
+        assert shaped.maca["injection"] == "uniform"
         for key, value in vars(baseline).items():
             if key not in {"name", "unique_token"}:
                 assert getattr(shaped, key) == value
@@ -147,12 +148,30 @@ def test_terminal_placement_and_finite_returns():
     credit = torch.tensor([[.2, -.1], [.4, -.4]])
     lengths = torch.tensor([2, 4])
     mask = (torch.arange(4)[None] < lengths[:, None]).float().unsqueeze(-1)
-    shaped = terminal_credit_rewards(rewards, credit, lengths)
+    shaped = episode_credit_rewards(rewards, credit, lengths, "last_step")
     targets = finite_episode_returns(shaped, mask, .5)
     torch.testing.assert_close(targets[0, 1], torch.tensor([2.2, 1.9]))
     torch.testing.assert_close(targets[0, 0], torch.tensor([2.1, 1.95]))
     assert not targets[0, 2:].any()
     torch.testing.assert_close(targets[1], torch.tensor([[.05, -.05], [.1, -.1], [.2, -.2], [.4, -.4]]))
+
+
+def test_uniform_default_preserves_credit_and_excludes_padding():
+    rewards = torch.zeros(2, 4, 1)
+    rewards[0, :2, 0] = torch.tensor([1., 2.])
+    credit = torch.tensor([[.2, -.1], [.4, -.4]])
+    lengths = torch.tensor([2, 4])
+    shaped = episode_credit_rewards(rewards, credit, lengths)
+    delta = shaped - rewards.expand_as(shaped)
+    torch.testing.assert_close(delta[0, :2], torch.tensor([[.1, -.05], [.1, -.05]]))
+    assert not delta[0, 2:].any()
+    torch.testing.assert_close(delta[1], torch.tensor([[.1, -.1]]).expand(4, 2))
+    torch.testing.assert_close(delta.sum(1), credit)
+    mask = (torch.arange(4)[None] < lengths[:, None]).float().unsqueeze(-1)
+    targets = finite_episode_returns(shaped, mask, .5)
+    torch.testing.assert_close(targets[0, 0], torch.tensor([2.15, 1.925]))
+    torch.testing.assert_close(targets[0, 1], torch.tensor([2.1, 1.95]))
+    torch.testing.assert_close(targets[1], torch.tensor([[.1875, -.1875], [.175, -.175], [.15, -.15], [.1, -.1]]))
 
 
 @pytest.mark.parametrize("method", ["maca_qmix_aux", "maca_qmix_sum"])
@@ -196,7 +215,7 @@ def test_auxiliary_gradients_targets_and_inactive_episodes(tmp_path):
     rewards = batch["reward"][:, :-1].expand(-1, -1, 2)
     chosen = torch.zeros(2, 4, 2, requires_grad=True)
     loss = model._auxiliary_loss(batch, chosen, rewards, mask_for(batch), 1)
-    expected = torch.tensor([[[args.gamma * .2, -args.gamma * .1], [.2, -.1]]])
+    expected = torch.tensor([[[.1 * (1 + args.gamma), -.05 * (1 + args.gamma)], [.1, -.05]]])
     torch.testing.assert_close(loss, expected.square().mean())
     loss.backward()
     assert chosen.grad[0, :2].abs().sum() > 0
@@ -214,7 +233,7 @@ def test_team_sum_normalization_and_cancellation(tmp_path):
     batch.update({"maca_credit": torch.tensor([[.2, -.1], [.3, -.3]])}, mark_filled=False)
     raw = batch["reward"][:, :-1]
     prepared = model._prepare_rewards(batch, raw, mask_for(batch), 1)
-    torch.testing.assert_close(prepared[0, 1], torch.tensor([.1]))
+    torch.testing.assert_close(prepared[0, :2], torch.tensor([[.05], [.05]]))
     assert not prepared[0, 2:].any() and not prepared[1].any()
     assert model._auxiliary_loss(batch, torch.zeros(2, 4, 2), prepared, mask_for(batch), 1) == 0
     args.standardise_rewards = True
@@ -222,7 +241,7 @@ def test_team_sum_normalization_and_cancellation(tmp_path):
     stock = learner(args, batch, QLearner)
     expected = stock._prepare_rewards(batch, raw, mask_for(batch), 1)
     actual = normalized._prepare_rewards(batch, raw, mask_for(batch), 1)
-    torch.testing.assert_close(actual[0, 1] - expected[0, 1], .1 / stock.rew_ms.var.sqrt())
+    torch.testing.assert_close(actual[0, 1] - expected[0, 1], .05 / stock.rew_ms.var.sqrt())
     torch.testing.assert_close(normalized.rew_ms.var, stock.rew_ms.var, rtol=0, atol=0)
 
 
@@ -255,7 +274,7 @@ def test_auxiliary_timeout_has_no_bootstrap_and_padding_is_excluded(tmp_path):
     model = learner(args, batch)
     chosen = torch.zeros(2, 4, 2, requires_grad=True)
     loss = model._auxiliary_loss(batch, chosen, batch["reward"][:, :-1], mask_for(batch), 1)
-    expected = torch.tensor([.2 * args.gamma**i for i in (3, 2, 1, 0)])
+    expected = torch.tensor([.05 * sum(args.gamma**k for k in range(n)) for n in (4, 3, 2, 1)])
     torch.testing.assert_close(loss, expected.square().mean())
     model.prepare_episode(batch, 1)
     batch["terminated"][0, 1] = 0  # Missing termination before the configured horizon.
@@ -288,6 +307,7 @@ def test_checkpoint_restores_targets_normalization_and_next_update(tmp_path, met
         manifest = json.loads((model.adapter.output / "manifest.json").read_text())
         assert manifest["teacher_score"] == "mean_target_q_tot_recorded_actions"
         assert manifest["replay_credit"] == "fixed_at_collection_never_rescored"
+        assert manifest["injection"] == "uniform"
 
 
 def test_checkpoint_rejects_different_shaping_mode(tmp_path):
@@ -301,6 +321,39 @@ def test_checkpoint_rejects_different_shaping_mode(tmp_path):
     restored = learner(other, rollout_batch(other))
     with pytest.raises(ValueError, match="configuration"):
         restored.load_models(path)
+
+
+@pytest.mark.parametrize("method", ["maca_qmix_aux", "maca_qmix_sum"])
+def test_legacy_terminal_checkpoint_requires_explicit_injection(tmp_path, method):
+    terminal_args = arguments(tmp_path, method)
+    terminal_args.maca["injection"] = "last_step"
+    batch = rollout_batch(terminal_args)
+    terminal = learner(terminal_args, batch)
+    batch.update({"maca_credit": torch.tensor([[.01, -.02], [.03, -.01]])}, mark_filled=False)
+    terminal.train(batch, 1, 1)
+    path = tmp_path / "terminal_checkpoint"
+    path.mkdir()
+    terminal.save_models(path)
+    state = torch.load(path / "qmix_lbf.th", weights_only=False)
+    del state["config"]["maca"]["injection"]
+    del state["adapter"]["config"]["injection"]
+    torch.save(state, path / "qmix_lbf.th")
+    uniform_args = arguments(tmp_path, method)
+    # Missing options also use the new uniform default.
+    del uniform_args.maca["injection"]
+    uniform = learner(uniform_args, batch, seed=456)
+    assert uniform.injection == uniform.adapter.config.injection == "uniform"
+    before = copy.deepcopy(uniform.mac.agent.state_dict())
+    with pytest.raises(ValueError, match="configuration"):
+        uniform.load_models(path)
+    for key, value in before.items():
+        torch.testing.assert_close(uniform.mac.agent.state_dict()[key], value, rtol=0, atol=0)
+    restored = learner(terminal_args, batch, seed=456)
+    restored.load_models(path)
+    assert_networks_equal(terminal, restored)
+    for model in (terminal, restored):
+        model.train(batch, 2, 2)
+    assert_networks_equal(terminal, restored)
 
 
 def test_suite_matrix(tmp_path):

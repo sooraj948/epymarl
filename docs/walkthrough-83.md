@@ -1,5 +1,9 @@
 # Walkthrough 83: Recurrent QMIX for LBF with individual and summed MACA credit
 
+The original terminal default documented below is superseded by
+[walkthrough 84](walkthrough-84.md): both QMIX MACA variants now default to
+uniform injection. Terminal placement remains an explicit option.
+
 ## Major design choices
 
 1. **Use EPyMARL QMIX as the base learner.** Retain its Adam optimizer, double Q-learning, monotonic mixing network, replay capacity, batch size, exploration schedule, reward standardization and target-update rule. Stock `qmix.yaml` remains available. The new `qmix_lbf` baseline and both shaped variants share a 64-unit GRU, agent identity and previous-action input. Recurrence and previous action are explicit changes from the upstream EPyMARL feedforward preset, including for fully observable LBF.

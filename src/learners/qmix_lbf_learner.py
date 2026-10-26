@@ -10,11 +10,17 @@ from learners.q_learner import QLearner
 from modules.qmix_maca_adapter import QMIXMACAAdapter
 
 
-def terminal_credit_rewards(rewards, credit, lengths):
-    """Broadcast a common stream to agents and add each bonus exactly once."""
+def episode_credit_rewards(rewards, credit, lengths, injection="uniform"):
+    """Distribute episode credit across valid steps, preserving its raw total."""
     shaped = rewards.expand(-1, -1, credit.shape[-1]).clone()
-    rows = th.arange(shaped.shape[0], device=shaped.device)
-    shaped[rows, lengths.long() - 1] += credit
+    if injection == "uniform":
+        valid = th.arange(shaped.shape[1], device=shaped.device)[None] < lengths[:, None]
+        shaped += valid.unsqueeze(-1) * (credit / lengths[:, None]).unsqueeze(1)
+    elif injection == "last_step":
+        rows = th.arange(shaped.shape[0], device=shaped.device)
+        shaped[rows, lengths.long() - 1] += credit
+    else:
+        raise ValueError("QMIX MACA injection must be uniform or last_step")
     return shaped
 
 
@@ -44,9 +50,12 @@ class LBFQMIXLearner(QLearner):
                     or not np.isfinite(settings.get("auxiliary_weight", 1.))
                     or settings.get("auxiliary_weight", 1.) < 0):
                 raise ValueError("Invalid QMIX MACA mode, beta or auxiliary weight")
+            if settings.get("injection", "uniform") not in {"uniform", "last_step"}:
+                raise ValueError("QMIX MACA injection must be uniform or last_step")
         super().__init__(mac, scheme, logger, args)
         self.adapter = None
         self.mode = None if settings is None else settings["mode"]
+        self.injection = "uniform" if settings is None else settings.get("injection", "uniform")
         self.auxiliary_weight = 0. if settings is None else settings.get("auxiliary_weight", 1.)
         if settings is not None and settings.get("beta", .1) > 0:
             self.adapter = QMIXMACAAdapter(
@@ -73,7 +82,7 @@ class LBFQMIXLearner(QLearner):
         if self.adapter is not None and self.mode == "team_sum":
             credit = self._credit_in_training_units(batch).sum(-1, keepdim=True)
             lengths = batch["filled"].sum(1).squeeze(-1) - 1
-            rewards = terminal_credit_rewards(rewards, credit, lengths)
+            rewards = episode_credit_rewards(rewards, credit, lengths, self.injection)
         return rewards
 
     def _auxiliary_loss(self, batch, chosen_agent_qvals, rewards, mask, t_env):
@@ -84,7 +93,7 @@ class LBFQMIXLearner(QLearner):
         if not active.any():
             return chosen_agent_qvals.new_zeros(())
         lengths = batch["filled"].sum(1).squeeze(-1) - 1
-        shaped = terminal_credit_rewards(rewards, credit, lengths)
+        shaped = episode_credit_rewards(rewards, credit, lengths, self.injection)
         transitions = (th.arange(shaped.shape[1], device=shaped.device)[None]
                        < lengths[:, None]).unsqueeze(-1)
         episode_mask = mask * transitions
@@ -101,9 +110,12 @@ class LBFQMIXLearner(QLearner):
                  "use_rnn", "obs_last_action", "obs_agent_id", "gamma", "standardise_rewards",
                  "mixing_embed_dim", "hypernet_layers", "hypernet_embed", "double_q",
                  "lr", "grad_norm_clip", "target_update_interval_or_tau", "env")
+        maca = copy.deepcopy(getattr(self.args, "maca", None))
+        if maca is not None:
+            maca.setdefault("injection", self.injection)
         return {**{name: getattr(self.args, name) for name in names},
                 "env_args": {k: v for k, v in self.args.env_args.items() if k != "seed"},
-                "maca": getattr(self.args, "maca", None)}
+                "maca": maca}
 
     def save_models(self, path):
         super().save_models(path)
@@ -121,6 +133,9 @@ class LBFQMIXLearner(QLearner):
     def load_models(self, path):
         device = next(iter(self.mac.parameters())).device
         state = th.load(Path(path) / "qmix_lbf.th", map_location=device, weights_only=False)
+        # Checkpoints predating injection selection always used terminal credit.
+        if state["config"]["maca"] is not None:
+            state["config"]["maca"].setdefault("injection", "last_step")
         if state["version"] != 1 or state["config"] != self._checkpoint_config():
             raise ValueError("LBF QMIX checkpoint configuration does not match this run")
         super().load_models(path)

@@ -31,6 +31,7 @@ hypernet_embed: 64
 name: maca_qmix_aux
 maca:
   mode: individual_aux
+  injection: uniform
   beta: 0.1
   beta_threshold: -0.01
   beta_ramp: 0.35

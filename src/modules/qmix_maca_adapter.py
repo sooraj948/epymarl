@@ -1,5 +1,6 @@
 """Collection-time MACA credit with recurrent, taken-action team-Q labels."""
 
+import copy
 import json
 
 import numpy as np
@@ -45,7 +46,7 @@ class QMIXScorer:
 
 class QMIXMACAAdapter(MACAAdapter):
     options = (MACAAdapter.options - {"ppo_gae_lambda", "reward_standardization"}) | {
-        "mode", "auxiliary_weight",
+        "mode", "auxiliary_weight", "injection",
     }
 
     def _validate_algorithm(self, args):
@@ -62,7 +63,7 @@ class QMIXMACAAdapter(MACAAdapter):
         c.online_critic_score = c.mean_advantage_score = c.gae_advantage_score = False
         c.negate_mean_advantage_score = False
         c.occupancy_goal_input = True
-        c.r_int_injection = "last_step"
+        c.injection = c.r_int_injection = args.maca.get("injection", "uniform")
 
     def _make_scorer(self, networks, config):
         return QMIXScorer(networks, config)
@@ -78,12 +79,18 @@ class QMIXMACAAdapter(MACAAdapter):
             "counterfactual_score": "occupancy_goal_regressor_no_simulator_replay",
             "replay_credit": "fixed_at_collection_never_rescored",
             "regression_labels": "fixed_collection_scores_across_target_versions",
-            "policy_shaping": "terminal_bonus",
+            "policy_shaping": "uniform_bonus" if self.config.injection == "uniform" else "terminal_bonus",
+            "injection": self.config.injection,
             "reward_moments_source": "environment_only_stock_qmix_replay_updates",
             "auxiliary_target": "finite_episode_discounted_shaped_return_no_bootstrap",
             "auxiliary_active": "episodes_with_nonzero_applied_individual_credit",
-            "team_target": "environment_only" if args.maca["mode"] == "individual_aux" else "environment_plus_summed_terminal_credit",
+            "team_target": "environment_only" if args.maca["mode"] == "individual_aux" else f"environment_plus_summed_{self.config.injection}_credit",
         }
+
+    def load_state_dict(self, state):
+        state = copy.deepcopy(state)
+        state["config"].setdefault("injection", state["config"]["r_int_injection"])
+        super().load_state_dict(state)
 
     def prepare(self, batch, t_env, target_version):
         """Called once before insertion into replay, never from learner.train()."""
@@ -139,7 +146,7 @@ class QMIXMACAAdapter(MACAAdapter):
                 ledger.update(
                     t_env=t_env, target_version=target_version, episode_length=lengths[b],
                     env_return=env_return, running_return=average, effective_weight=weight,
-                    score_type="mean_target_q_tot_recorded_actions", injection="last_step",
+                    score_type="mean_target_q_tot_recorded_actions", injection=c.injection,
                     applied_credit=applied[b].cpu().tolist(),
                     summed_credit=float(applied[b].sum()),
                     absolute_credit_sum=float(applied[b].abs().sum()),

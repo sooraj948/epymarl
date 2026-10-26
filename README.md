@@ -10,6 +10,10 @@ Recurrent **QMIX for LBF** now has a matched baseline and two MACA variants:
 review the experiment matrix, or add `--smoke --tasks 8x8_2p2f_coop` for a
 short execution check. [Walkthrough 83](docs/walkthrough-83.md) records the
 major choices, exact objectives, prescribed settings, replay rules and checks.
+Both MACA variants now default to **uniform injection**: divide an episode's
+bonus equally across its valid transitions. [Walkthrough 84](docs/walkthrough-84.md)
+updates the placement formulas and checkpoint behavior; terminal injection is
+available explicitly with `maca.injection=last_step` on a direct Sacred command.
 
 For **8x8 three-player/two-food and 10x10 three-player/three-food LBF only**,
 use `./run_qmix_3agent_lbf.sh --dry-run` to preview or
