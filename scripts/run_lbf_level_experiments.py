@@ -1,4 +1,4 @@
-"""Five prescribed LBF comparisons with level-aware MACA and automatic plots."""
+"""Six prescribed LBF comparisons with level-aware MACA and automatic plots."""
 
 import argparse
 from dataclasses import asdict, dataclass, replace
@@ -39,6 +39,7 @@ EXPERIMENTS = (
     Experiment(3, "10x10_3p_3f", 3_000_000, "results/shared_suite/20261025T224414Z_wwvf5p9f"),
     Experiment(4, "8x8_3p_2f_coop", 3_000_000),
     Experiment(5, "10x10_3p_3f", 3_000_000, "results/shared_suite/20261025T224414Z_wwvf5p9f", True),
+    Experiment(6, "15x15_4p_3f", 4_000_000, "results/shared_suite/20261027T133022Z_x3wfvax9", True),
 )
 
 
@@ -161,8 +162,11 @@ def run_stages(stages, output, max_parallel):
             record()
             cohorts = {"mappo": existing_baseline(stage) if stage["baseline_suite"] else new_runs(stage, False)}
             cohorts["maca_nonperfect" if stage["shape_nonperfect"] else "maca"] = new_runs(stage, True)
-            if stage["number"] == 5:
-                previous = next((s for s in stages if s["number"] == 3), None)
+            if stage["shape_nonperfect"]:
+                previous = next((s for s in stages if s["number"] < stage["number"]
+                                 and not s["shape_nonperfect"]
+                                 and s["environment"] == stage["environment"]
+                                 and s["budget_steps"] >= stage["budget_steps"]), None)
                 if previous:
                     cohorts["maca_zero"] = new_runs(previous, True)
                     cohorts = {k: cohorts[k] for k in ("mappo", "maca_zero", "maca_nonperfect")}
@@ -182,7 +186,7 @@ def run_stages(stages, output, max_parallel):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--experiments", nargs="+", type=int, choices=range(1, 6))
+    parser.add_argument("--experiments", nargs="+", type=int, choices=[e.number for e in EXPERIMENTS])
     parser.add_argument("--max-parallel", type=int, default=8)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--smoke", action="store_true")

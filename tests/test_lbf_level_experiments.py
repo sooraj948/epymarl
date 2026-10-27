@@ -16,12 +16,13 @@ from maca.lbf_registration import ensure_lbf_task
 
 def test_full_matrix_budgets_seeds_and_nonperfect_flag(tmp_path):
     stages = campaign.stages_for(tmp_path)
-    assert [len(s["jobs"]) for s in stages] == [8, 4, 4, 8, 4]
-    assert [s["budget_steps"] for s in stages] == [4_000_000, 4_000_000, 3_000_000, 3_000_000, 3_000_000]
-    assert sum(j["budget_steps"] for s in stages for j in s["jobs"]) == 96_000_000
+    assert [len(s["jobs"]) for s in stages] == [8, 4, 4, 8, 4, 4]
+    assert [s["budget_steps"] for s in stages] == [4_000_000, 4_000_000, 3_000_000, 3_000_000, 3_000_000, 4_000_000]
+    assert sum(j["budget_steps"] for s in stages for j in s["jobs"]) == 112_000_000
     assert stages[0]["environment"] == "lbforaging:Foraging-15x15-3p-5f-v3"
     assert stages[3]["environment"] == "lbforaging:Foraging-8x8-3p-2f-coop-v3"
-    assert [bool(s["baseline_suite"]) for s in stages] == [False, True, True, False, True]
+    assert [bool(s["baseline_suite"]) for s in stages] == [False, True, True, False, True, True]
+    assert stages[5]["environment"] == "lbforaging:Foraging-15x15-4p-3f-v3"
     for stage in stages:
         for method in {j["method"] for j in stage["jobs"]}:
             assert {j["seed"] for j in stage["jobs"] if j["method"] == method} == set(campaign.SEEDS)
@@ -31,12 +32,34 @@ def test_full_matrix_budgets_seeds_and_nonperfect_flag(tmp_path):
             assert "test_interval=50000" in job["command"]
             if job["method"] != "mappo":
                 assert "maca.beta=0.1" in job["command"]
-                assert f"maca.shape_nonperfect={stage['number'] == 5}" in job["command"]
+                assert f"maca.shape_nonperfect={stage['number'] in (5, 6)}" in job["command"]
                 assert "--config=maca_mappo" in job["command"]
             else:
                 assert "--config=mappo" in job["command"]
     subset = campaign.stages_for(tmp_path, [4, 5])
     assert [s["number"] for s in subset] == [4, 5]
+
+
+@pytest.mark.parametrize("zero,nonperfect", [(3, 5), (2, 6)])
+def test_nonperfect_groups_overlay_matching_zero_return_experiment(tmp_path, monkeypatch, zero, nonperfect):
+    stages = campaign.stages_for(tmp_path, [zero, nonperfect], smoke=True)
+    plotted, finished = {}, set()
+    def discover(stage, maca, required=True):
+        if maca and stage["number"] in finished:
+            return {seed: f"maca-{stage['number']}-{seed}" for seed in campaign.SEEDS}
+        assert not required
+        return {}
+    def pool(jobs, folder, parallel):
+        assert len(jobs) == 4
+        finished.add(next(s["number"] for s in stages if Path(s["output"]) == folder))
+    monkeypatch.setattr(campaign, "new_runs", discover)
+    monkeypatch.setattr(campaign, "run_pool", pool)
+    monkeypatch.setattr(campaign, "existing_baseline", lambda stage: {seed: f"baseline-{seed}" for seed in campaign.SEEDS})
+    monkeypatch.setattr(campaign, "plot_experiment", lambda stage, cohorts, folder: plotted.update({stage["number"]: cohorts}))
+    campaign.run_stages(stages, tmp_path, 4)
+    assert set(plotted[nonperfect]) == {"mappo", "maca_zero", "maca_nonperfect"}
+    assert plotted[nonperfect]["maca_zero"][1587] == f"maca-{zero}-1587"
+    assert plotted[nonperfect]["maca_nonperfect"][1587] == f"maca-{nonperfect}-1587"
 
 
 def test_five_food_registration_preserves_native_rules_and_gymma_support():

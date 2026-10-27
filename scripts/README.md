@@ -14,7 +14,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `run_maca_comparison.sh` | Earlier separate/feedforward MAPPO/MACA/COMA comparison |
 | `run_qmix_suite.sh`, `run_qmix_3agent_lbf.sh` | QMIX and both MACA variants |
 | `run_maca_levels_suite.py` | Level-aware MACA on the two three-player/two-food tasks |
-| `run_lbf_level_experiments.sh`, `.py` | Five requested level-aware MAPPO/MACA comparisons; reuse baselines, resume completed jobs, and automatically plot every group |
+| `run_lbf_level_experiments.sh`, `.py` | Six requested level-aware MAPPO/MACA comparisons; reuse baselines, resume completed jobs, and automatically plot every group |
 | `plot_lbf_experiment.py` | Rebuild aggregate and combined per-seed plots from a group's `comparison_sources.json` |
 | `run_vanilla_10x10_comparison.py` | Four parallel 2M-step vanilla 10×10 3p2f seeds; automatically plot against completed level-aware MACA, truncated to 2M |
 | `check_reproducibility.py` | Fresh-process exact rollout/learner comparisons |
@@ -55,7 +55,7 @@ support without extrapolation. `--smoke` validates the complete pipeline with
 four 6k-step jobs; `--plot-only --suite <baseline-suite>` regenerates the plot.
 `--maca-suite <path>` selects the completed MACA source cohort explicitly.
 
-The five-experiment launcher uses the same four seeds and stock shared MAPPO
+The six-experiment launcher uses the same four seeds and stock shared MAPPO
 parameters, environment reward normalization, level-aware MACA and maximum beta
 0.1 with its existing performance ramp. Groups run sequentially; up to eight
 trainers run concurrently inside a group. Its full matrix is:
@@ -67,6 +67,7 @@ trainers run concurrently inside a group. Its full matrix is:
 | 3 | 10x10 3p3f | MACA; reuse MAPPO, display through 3M | 3M |
 | 4 | 8x8 3p2f-coop | MAPPO + MACA, forced cooperation | 3M |
 | 5 | 10x10 3p3f | MACA with `maca.shape_nonperfect=True`; reuse MAPPO | 3M |
+| 6 | 15x15 4p3f | MACA with `maca.shape_nonperfect=True`; reuse MAPPO | 4M |
 
 Experiments 1–4 keep zero-return-only shaping. The new flag includes positive
 partial returns below 1 and excludes perfect cleared-board wins, including
@@ -77,6 +78,8 @@ four-food template with only the food count changed.
 ```bash
 # Select groups; keep the prescribed four seeds and budgets.
 ./scripts/run_lbf_level_experiments.sh --experiments 3 5 --max-parallel 4 --tmux
+# Only the additional 15x15 nonperfect-shaping comparison.
+./scripts/run_lbf_level_experiments.sh --experiments 6 --tmux
 # Short execution/plot checks, not full-budget runs.
 ./scripts/run_lbf_level_experiments.sh --smoke
 # Continue an interrupted campaign, reusing completed jobs and regenerating plots.
@@ -88,7 +91,9 @@ four-food template with only the food count changed.
 
 Each group saves aggregate and per-seed training/evaluation PNG/PDF figures,
 CSV exports and source metadata under `plots/`. In group 5, group 3's completed
-MACA curve is added when group 3 is included in the same campaign. Existing
+MACA curve is added when group 3 is included in the same campaign.
+Group 6 similarly includes group 2's zero-return MACA when group 2 is selected.
+The full six-group campaign contains 32 new runs and 112M budgeted steps. Existing
 baseline data are unchanged; displays/exports stop at the group's budget and
 means use only shared observed support. Campaign and per-group status files
 distinguish training/plotting completion. Resume retries unfinished jobs from
