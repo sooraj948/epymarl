@@ -19,6 +19,9 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `plot_return_comparison.py` | Completed single-task MAPPO/MACA mean/SD figure; `--per-seed` adds one figure containing all seed curves |
 | `plot_10x10_beta_sweep.py` | Seven-beta 10×10 comparison with vanilla |
 | `analyze_reward_standardization.py` | Reconstruct raw environment, signed intrinsic, shaped and standardized training returns from existing ledgers; exports first/full/last windows and progression curves |
+| `diagnose_original_reward_effect.py` | Run the historical MACA trainer with observational same-batch GAE and actor-gradient comparisons; historical source stays untouched |
+| `diagnose_epymarl_reward_effect.py` | Fresh 10k-step shared MACA probe comparing shaped/unshaped n-step advantages and actor gradients; supports environment/shaped/no reward normalization and an uninstrumented reference |
+| `summarize_reward_effect.py` | Export the latest validated original/environment/shaped probes as a comparison CSV and gradient-effect figure |
 | `plot_shared_suite.py`, `plot_qmix_suite.py` | Original complete comparison exports |
 | `plot_results.py` | Upstream generic Sacred plotting utility |
 | `rename_result_directories.py` | Preview/apply descriptive names for legacy experiment folders |
