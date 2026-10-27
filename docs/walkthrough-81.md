@@ -1,5 +1,5 @@
 # Walkthrough 81
 
-Consolidated into [walkthrough 82](walkthrough-82.md), covering shared MAPPO/MACA, seeding, plots, launchers and optional post-shaping reward standardization.
+Consolidated into [walkthrough 85](walkthrough-85.md), covering level-aware MAPPO MACA, shared MAPPO experiments, normalization, reproducibility, plots and recurrent QMIX credit variants.
 
-The original document remains in Git: `git show 02ceac6:docs/walkthrough-81.md`.
+The original document remains in Git: `git show 98f8f569:docs/walkthrough-81.md`.

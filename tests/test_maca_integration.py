@@ -16,7 +16,7 @@ from components.transforms import OneHot
 from controllers import REGISTRY as controllers
 from learners.maca_ppo_learner import MACAPPOLearner
 from learners.ppo_learner import PPOLearner
-from maca.credit_pipelines import observations_from_state
+from maca.credit_pipelines import observations_from_state, occupancy_goal_context_dim
 from maca.config import MACAConfig
 from modules.maca_adapter import MACAAdapter, state_from_observations
 from utils.logging import Logger
@@ -174,6 +174,13 @@ def test_real_credit_update_and_checkpoint_roundtrip(tmp_path, monkeypatch, shar
     assert model.adapter.pipeline.fit_version > 0
     assert any(row["scored"] for row in model.adapter.last_ledgers)
     assert any(abs(x) > 0 for row in model.adapter.last_ledgers for x in row["applied_credit"])
+    pipeline = model.adapter.pipeline
+    context_dim = occupancy_goal_context_dim(model.adapter.config)
+    factual = pipeline.buffer.loss_buffer[-1].joint_signature
+    assert pipeline.reducer.input_dim == pipeline.encoder.joint_dim(args.n_agents) + context_dim
+    for counterfactuals in pipeline.shaper.last_reward_diagnostics["sampled_cf_signatures"]:
+        np.testing.assert_array_equal(counterfactuals[:, -context_dim:],
+                                      np.tile(factual[-context_dim:], (len(counterfactuals), 1)))
     counted = []
     original = model.adapter.pipeline.process
     def process(*positional, **kwargs):
@@ -206,6 +213,12 @@ def test_real_credit_update_and_checkpoint_roundtrip(tmp_path, monkeypatch, shar
     rows = [json.loads(line) for line in (model.adapter.output / "credit_episodes.jsonl").read_text().splitlines()]
     assert len(rows) == model.adapter.episodes
     assert (model.adapter.output / "manifest.json").exists()
+    manifest = json.loads((model.adapter.output / "manifest.json").read_text())
+    assert manifest["signature_schema"] == "occupancy_food_coordinates_levels_v2"
+    legacy = model.adapter.state_dict()
+    legacy["config"].pop("occupancy_level_input")
+    with pytest.raises(ValueError, match="configuration"):
+        restored.adapter.load_state_dict(legacy)
 
 
 @pytest.mark.parametrize("change,message", [

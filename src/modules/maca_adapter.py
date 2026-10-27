@@ -19,6 +19,7 @@ from components.episode_buffer import EpisodeBatch
 from maca.config import MACAConfig
 from maca.credit_pipelines import (
     CreditPipeline, FrozenPPOScorer, TotalEpisodeBuffer, observations_from_state,
+    occupancy_goal_context_dim,
 )
 from maca.density import PassthroughDensityEstimator
 from maca.encoders import StateActionOccupancyEncoder
@@ -112,6 +113,7 @@ class MACAAdapter:
     def _configure_algorithm(self, c, args):
         c.online_critic_score = c.mean_advantage_score = c.gae_advantage_score = True
         c.negate_mean_advantage_score = c.occupancy_goal_input = True
+        c.occupancy_level_input = True
         c.centralized_critic, c.shared_critic = True, args.critic_type == "cv_critic"
 
     def _make_scorer(self, critic, config):
@@ -187,7 +189,7 @@ class MACAAdapter:
                 env.close()
             encoder = StateActionOccupancyEncoder(c.grid_size, c.action_dim)
             reducer = TrajectoryReturnRegressor(
-                encoder.joint_dim(c.n_agents) + 4 * c.n_food,
+                encoder.joint_dim(c.n_agents) + occupancy_goal_context_dim(c),
                 lr=c.mixer_lr, epochs=c.mixer_epochs, batch_size=c.mixer_batch_size, seed=c.seed,
             )
             self.pipeline = CreditPipeline(
@@ -237,6 +239,9 @@ class MACAAdapter:
     def _manifest_details(self, args):
         return {
             "variant": "online_random_donor_splice", "policy_advantages": "epymarl_nstep",
+            "signature_schema": "occupancy_food_coordinates_levels_v2",
+            "signature_context_dim": occupancy_goal_context_dim(self.config),
+            "counterfactual_levels": "factual_agent_and_initial_food_levels_fixed",
             "teacher_score": "negative_mean_gae_without_advantage_standardization",
             "teacher_reward_units": (
                 "environment_rewards_in_previous_shaped_reward_units" if self.reward_standardization == "shaped"
@@ -337,7 +342,8 @@ class MACAAdapter:
 
     def load_state_dict(self, state):
         expected = {k: v for k, v in vars(self.config).items() if k != "random_donor_bank"}
-        if (state["version"] != 1 or state["config"] != expected
+        recorded = {"occupancy_level_input": False, **state["config"]}
+        if (state["version"] != 1 or recorded != expected
                 or state.get("standardise_rewards", False) != self.standardise_rewards
                 or state.get("reward_standardization", "environment") != self.reward_standardization):
             raise ValueError("MACA checkpoint configuration does not match this run")

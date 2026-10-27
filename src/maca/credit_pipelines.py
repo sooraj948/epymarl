@@ -147,8 +147,19 @@ def trajectory_gae_advantages(values, team_rewards, gamma, gae_lambda, final_val
     return advantages
 
 
+def occupancy_goal_context_dim(config):
+    """Size of food coordinates and optional fixed episode capabilities."""
+    return 4 * config.n_food + (config.n_agents + config.n_food
+                                if getattr(config, "occupancy_level_input", False) else 0)
+
+
 def occupancy_goal_context(states, final_state, config):
-    """Initial food goals and terminal remaining food, in fixed row-major slots."""
+    """Food coordinates, optionally followed by factual agent/initial food levels.
+
+    Agent levels follow the occupancy block order. Food levels follow the initial
+    row-major food slots, including food subsequently collected. The whole context
+    stays factual when replacing an agent's behavior with a donor occupancy.
+    """
     if not states:
         raise ValueError("Goal context needs at least one pre-action state")
     slots = []
@@ -159,6 +170,14 @@ def occupancy_goal_context(states, final_state, config):
         block = np.full((config.n_food, 2), -1., dtype=np.float32)
         block[:len(coords)] = coords / max(1, config.grid_size - 1)
         slots.append(block.ravel())
+    if getattr(config, "occupancy_level_input", False):
+        initial = states[0]
+        slots.append(np.asarray([p["level"] for p in initial["players"]], dtype=np.float32))
+        food_grid = np.asarray(initial["food_grid"])
+        food_levels = np.zeros(config.n_food, dtype=np.float32)
+        coords = np.argwhere(food_grid > 0)
+        food_levels[:len(coords)] = food_grid[tuple(coords.T)]
+        slots.append(food_levels)
     return np.concatenate(slots)
 
 

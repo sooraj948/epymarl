@@ -43,6 +43,7 @@ class MACAConfig:
     density_type: str = "centroid"  # options: centroid, gmm, kde, wasserstein
     terminal_goal_input: bool = False  # Pipeline 2: terminal positions and remaining-food coordinates
     occupancy_goal_input: bool = False  # Pipelines 2.5/5.5: append initial and terminal food coordinates
+    occupancy_level_input: bool = False  # Representation schema: factual agent and initial food levels
     average_pbrs_score: bool = False  # Pipelines 1.5/2.5: mean cooperative potential
     mean_advantage_score: bool = False  # Pipelines 3.5/5.5: mean critic TD residual
     gae_advantage_score: bool = False  # Pipelines 3.5/5.5: mean GAE using PPO lambda
