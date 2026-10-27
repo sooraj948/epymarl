@@ -17,6 +17,8 @@ import time
 import psutil
 import yaml
 
+from experiment_paths import create_run_directory, describe_jobs
+
 
 ROOT = Path(__file__).resolve().parents[1]
 METHODS = {"baseline": "maca_baseline_ns", "maca": "maca_mappo_ns", "coma": "coma"}
@@ -306,21 +308,17 @@ def main(argv=None):
     print_resources(resources(), slots, args.env_workers)
     if args.check_resources:
         return 0
-    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    if args.dry_run:
-        output = ROOT / "results/comparisons" / (run_id + "_dry_run")
-    else:
-        parent = ROOT / "results/comparisons"
-        parent.mkdir(parents=True, exist_ok=True)
-        output = Path(tempfile.mkdtemp(prefix=run_id + "_", dir=parent))
+    parent = ROOT / "results/comparisons"
+    preview = jobs_for(args, "preview", parent / "preview")
+    output = create_run_directory(parent, describe_jobs(preview), args.dry_run)
     jobs = jobs_for(args, output.name, output)
     print(f"{len(jobs)} jobs, one shared pool of {slots}; environment: {args.env}", flush=True)
+    print(f"Comparison output: {output}", flush=True)
     if args.dry_run:
         for job in jobs:
             print(shlex.join(job.command))
         return 0
     (output / "commands.json").write_text(json.dumps([vars(job) for job in jobs], indent=2) + "\n")
-    print(f"Comparison output: {output}", flush=True)
     previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
     def cancel(signum, frame):
         raise KeyboardInterrupt

@@ -1,4 +1,4 @@
-"""Run shared MAPPO, three no-replay MACA betas, and stock COMA on three LBF tasks."""
+"""Run shared MAPPO, no-replay MACA beta sweeps, and stock COMA on LBF tasks."""
 
 import argparse
 from datetime import datetime, timezone
@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 from run_comparison import Job, ROOT, print_resources, resources, run_pool
+from experiment_paths import create_run_directory, describe_jobs, resolve_result_path
 
 
 SEEDS = (1587, 2398, 2875, 3370)
@@ -22,19 +23,26 @@ TASKS = (
     ("8x8_3p2f", "lbforaging:Foraging-8x8-3p-2f-v3", 2_000_000),
     ("10x10_3p3f", "lbforaging:Foraging-10x10-3p-3f-v3", 4_000_000),
 )
+# Additional tasks are opt-in so the original suite keeps its existing scope.
+AVAILABLE_TASKS = TASKS + (
+    ("15x15_4p3f", "lbforaging:Foraging-15x15-4p-3f-v3", 4_000_000),
+)
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--max-parallel", type=int, default=8)
     parser.add_argument("--seeds", type=int, nargs="+", default=list(SEEDS))
-    parser.add_argument("--tasks", nargs="+", choices=[task[0] for task in TASKS],
+    parser.add_argument("--tasks", nargs="+", choices=[task[0] for task in AVAILABLE_TASKS],
                         help="Select task groups; defaults to all three")
     parser.add_argument("--methods", nargs="+", choices=["mappo", "coma", "maca"],
-                        help="Explicit methods on selected tasks; maca includes all three betas")
+                        help="Explicit methods on selected tasks; maca includes the selected betas")
     parser.add_argument("--betas", type=float, nargs="+", default=list(BETAS))
     parser.add_argument("--maca-reward-standardization", choices=["environment", "shaped"], default="environment",
                         help="Estimate MACA reward moments from environment rewards or pooled shaped rewards")
+    parser.add_argument("--no-reward-standardization", action="store_true",
+                        help="Disable reward standardization for all selected methods; retain their stock architecture")
+    parser.add_argument("--t-max", type=int, help="Override the training-step budget per run on selected tasks")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--smoke", action="store_true",
                         help="6,000 steps per variant/task, one seed, ten evaluation episodes, no checkpoints")
@@ -46,10 +54,14 @@ def parse_args(argv=None):
         parser.error("Use positive parallelism and distinct seeds in [0, 2**32)")
     if args.dry_run and args.tmux:
         parser.error("Use --dry-run separately from --tmux")
+    if args.t_max is not None and args.t_max < 1:
+        parser.error("Use a positive --t-max")
+    if args.no_reward_standardization and args.maca_reward_standardization == "shaped":
+        parser.error("Shaped reward standardization cannot be used with --no-reward-standardization")
     if len(set(args.betas)) != len(args.betas) or any(not math.isfinite(beta) or beta < 0 for beta in args.betas):
         parser.error("Use distinct finite nonnegative betas")
     if args.resume:
-        args.resume = args.resume.resolve()
+        args.resume = resolve_result_path(args.resume)
         if not (args.resume / "commands.json").is_file():
             parser.error("--resume must name an existing suite directory containing commands.json")
     return args
@@ -59,8 +71,9 @@ def stages_for(args, output):
     output = Path(output)
     stages = []
     seeds = args.seeds[:1] if args.smoke else args.seeds
-    for index, (task, environment, budget) in enumerate(TASKS):
-        if args.tasks and task not in args.tasks:
+    selected_tasks = args.tasks if args.tasks else [task[0] for task in TASKS]
+    for index, (task, environment, budget) in enumerate(AVAILABLE_TASKS):
+        if task not in selected_tasks:
             continue
         variants = [("mappo", "mappo", None), ("coma", "coma", None)]
         if index == 0 or (args.methods and "maca" in args.methods):
@@ -69,13 +82,16 @@ def stages_for(args, output):
         if args.methods:
             variants = [variant for variant in variants if
                         ("maca" if variant[2] is not None else variant[0]) in args.methods]
+        if args.no_reward_standardization:
+            variants = [(method + "_no_reward_norm", config, beta) for method, config, beta in variants]
         jobs = []
         for method, config, beta in variants:
             for seed in seeds:
                 # The historical successful 1587 result exists only for the first MAPPO task.
-                if index == 0 and method == "mappo" and seed == 1587 and not args.smoke:
+                if (index == 0 and method == "mappo" and seed == 1587 and not args.smoke
+                        and not args.no_reward_standardization):
                     continue
-                steps = 6000 if args.smoke else budget
+                steps = 6000 if args.smoke else (args.t_max if args.t_max is not None else budget)
                 settings = {
                     "seed": seed, "env_args.key": environment, "env_args.time_limit": 50,
                     "common_reward": True, "reward_scalarisation": "sum", "t_max": steps,
@@ -92,6 +108,8 @@ def stages_for(args, output):
                     settings["maca.beta"] = beta
                     if args.maca_reward_standardization != "environment":
                         settings["maca.reward_standardization"] = args.maca_reward_standardization
+                if args.no_reward_standardization:
+                    settings["standardise_rewards"] = False
                 command = [sys.executable, "-u", str(ROOT / "src/main.py"),
                            f"--config={config}", "--env-config=gymma", "with"]
                 command += [f"{key}={value}" for key, value in settings.items()]
@@ -110,7 +128,7 @@ def preflight():
     sys.path.insert(0, str(ROOT / "src"))
     from maca.config import MACAConfig
     from modules.maca_adapter import state_from_observations
-    for _, key, _ in TASKS:
+    for _, key, _ in AVAILABLE_TASKS:
         env = gym.make(key)
         try:
             config = MACAConfig.from_env_name(key)
@@ -129,6 +147,10 @@ def launch_tmux(args):
     forwarded = ["--max-parallel", str(args.max_parallel), "--seeds", *map(str, args.seeds)]
     if args.smoke:
         forwarded.append("--smoke")
+    if args.no_reward_standardization:
+        forwarded.append("--no-reward-standardization")
+    if args.t_max is not None:
+        forwarded += ["--t-max", str(args.t_max)]
     if args.resume:
         forwarded += ["--resume", str(args.resume)]
     if args.tasks:
@@ -148,6 +170,8 @@ def launch_tmux(args):
     window_name = "maca-10x10" if args.tasks == ["10x10_3p3f"] and args.methods == ["maca"] else "shared-suite"
     if args.maca_reward_standardization == "shaped":
         window_name += "-shaped-norm"
+    if args.no_reward_standardization:
+        window_name += "-no-reward-norm"
     window = subprocess.check_output([
         "tmux", "new-window", "-d", "-P", "-F", "#{window_id}",
         "-t", "epymarl-maca:", "-n", window_name, "-c", str(ROOT), shell_command,
@@ -164,15 +188,14 @@ def main(argv=None):
         except (OSError, subprocess.CalledProcessError) as error:
             print(f"Could not start in the existing tmux session: {error}", file=sys.stderr)
             return 1
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     parent = ROOT / "results/shared_suite"
     if args.resume:
         output = args.resume
-    elif args.dry_run:
-        output = parent / f"{stamp}_dry_run"
     else:
-        parent.mkdir(parents=True, exist_ok=True)
-        output = Path(tempfile.mkdtemp(prefix=stamp + "_", dir=parent))
+        preview = stages_for(args, parent / "preview")
+        description = describe_jobs([job for stage in preview for job in stage["jobs"]],
+                                    [stage["task"] for stage in preview])
+        output = create_run_directory(parent, description, args.dry_run)
     stages = stages_for(args, output)
     manifest = serialized_stages(stages)
     count = sum(len(stage["jobs"]) for stage in stages)
@@ -186,8 +209,20 @@ def main(argv=None):
         return 0
     command_file = output / "commands.json"
     if args.resume:
-        if json.loads(command_file.read_text()) != manifest:
+        saved_manifest = json.loads(command_file.read_text())
+        def identity(stages):
+            # Relocation changes display names/paths, not the planned experiment.
+            return [{**stage, "jobs": [{**job, "command": [arg for arg in job["command"]
+                        if not arg.startswith(("label=", "name=", "local_results_path="))]}
+                       for job in stage["jobs"]]} for stage in stages]
+        if identity(saved_manifest) != identity(manifest):
             raise ValueError("Resume arguments do not match the saved suite; use its original seeds and smoke setting")
+        for stage, saved_stage in zip(stages, saved_manifest):
+            for job, saved_job in zip(stage["jobs"], saved_stage["jobs"]):
+                # Preserve the original Sacred cohort identity if a task is rerun.
+                job.command = [f"local_results_path={output / stage['task']}"
+                               if arg.startswith("local_results_path=") else arg
+                               for arg in saved_job["command"]]
     else:
         command_file.write_text(json.dumps(manifest, indent=2) + "\n")
     preflight()

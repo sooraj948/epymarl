@@ -13,6 +13,7 @@ import tempfile
 
 from run_comparison import Job, ROOT, run_pool
 from run_shared_suite import SEEDS, TASKS, preflight
+from experiment_paths import create_run_directory, describe_jobs
 
 
 CONFIGS = {"qmix": "qmix_lbf", "individual_aux": "maca_qmix_aux", "team_sum": "maca_qmix_sum"}
@@ -95,13 +96,11 @@ def main(argv=None):
     if args.tmux:
         launch_tmux(args)
         return 0
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     parent = ROOT / "results/qmix_suite"
-    if args.dry_run:
-        output = parent / f"{stamp}_dry_run"
-    else:
-        parent.mkdir(parents=True, exist_ok=True)
-        output = Path(tempfile.mkdtemp(prefix=stamp + "_", dir=parent))
+    preview = stages_for(args, parent / "preview")
+    description = describe_jobs([job for stage in preview for job in stage["jobs"]],
+                                [stage["task"] for stage in preview])
+    output = create_run_directory(parent, description, args.dry_run)
     stages = stages_for(args, output)
     manifest = [{**s, "jobs": [vars(j) for j in s["jobs"]]} for s in stages]
     print(f"{sum(len(s['jobs']) for s in stages)} jobs; output: {output}", flush=True)

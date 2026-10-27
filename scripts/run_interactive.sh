@@ -1,4 +1,6 @@
 #!/bin/bash
+SCRIPT_REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd -- "$SCRIPT_REPO_ROOT"
 HASH=$(cat /dev/urandom | tr -dc 'a-zA-Z0-9' | fold -w 4 | head -n 1)
 GPU=$1
 name=${USER}_pymarl_GPU_${GPU}_${HASH}
@@ -12,7 +14,7 @@ else
   cmd=docker
 fi
 
-NV_GPU="$GPU" ${cmd} run \
+NV_GPU="$GPU" ${cmd} run -i \
     --name $name \
     --user $(id -u):$(id -g) \
     -v `pwd`:/pymarl \

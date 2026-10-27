@@ -12,6 +12,7 @@ from matplotlib.lines import Line2D
 import numpy as np
 
 from plot_shared_suite import Run, ROOT, METRICS, TITLES, align_metric, metric_series, write_csv
+from experiment_paths import resolve_result_path, suite_labels
 
 
 METHODS = ("qmix", "individual_aux", "team_sum")
@@ -22,6 +23,8 @@ SEEDS = {1587, 2398, 2875, 3370}
 
 
 def discover_runs(suite, sacred):
+    suite = resolve_result_path(suite)
+    labels = suite_labels(suite)
     stages = json.loads((suite / "commands.json").read_text())
     expected, lookup, budgets = {}, {}, {}
     for stage in stages:
@@ -46,7 +49,7 @@ def discover_runs(suite, sacred):
     found = {}
     for path in sacred.glob("*/*/*/config.json"):
         config = json.loads(path.read_text())
-        if config.get("label") != suite.name:
+        if config.get("label") not in labels:
             continue
         key = lookup.get((config["env_args"]["key"], config["name"], int(config["seed"])))
         if key is None or key in found:
@@ -105,7 +108,7 @@ def main(argv=None):
     parser.add_argument("--suite", type=Path, default=ROOT / "results/qmix_suite/20261026T215504Z_hgzxw55j")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
-    suite = args.suite.resolve()
+    suite = resolve_result_path(args.suite)
     output = args.output.resolve() if args.output else suite / "plots"
     runs, budgets = discover_runs(suite, ROOT / "results/sacred")
     output.mkdir(parents=True, exist_ok=True)

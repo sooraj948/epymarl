@@ -1,4 +1,6 @@
 #!/bin/bash
+SCRIPT_REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd -- "$SCRIPT_REPO_ROOT"
 
 envs=(3m 8m 2s3z 3s5z 1c3s5z)
 

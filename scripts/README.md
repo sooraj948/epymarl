@@ -1,0 +1,35 @@
+# Operational scripts
+
+Major choices: keep launchers, plots and maintenance tools here; derive repository paths from script locations; create descriptively named experiment folders; preserve historical scientific records.
+
+Run the commands below from the repository root. Shell wrappers choose `../.TPCA/bin/python` unless `MACA_PYTHON` is set. They also work when invoked by absolute path from another directory.
+
+| Script | Purpose |
+| --- | --- |
+| `run_shared_suite.sh` | Shared MAPPO/MACA/COMA matrix; task, beta, normalization and step-budget selectors |
+| `run_maca_10x10.sh` | MACA-only 10×10 beta sweep |
+| `run_maca_10x10_shaped_norm.sh` | 10×10 MACA with post-shaping reward moments |
+| `run_maca_beta_sweep_tmux.sh` | Four-beta 10×10 sweep followed by 15×15 MAPPO/MACA |
+| `run_shared_no_reward_norm.sh` | 8×8 2p2f cooperative MAPPO/MACA β=0.1, 1M steps, four seeds, no reward standardization |
+| `run_maca_comparison.sh` | Earlier separate/feedforward MAPPO/MACA/COMA comparison |
+| `run_qmix_suite.sh`, `run_qmix_3agent_lbf.sh` | QMIX and both MACA variants |
+| `run_maca_levels_suite.py` | Level-aware MACA on the two three-player/two-food tasks |
+| `check_reproducibility.py` | Fresh-process exact rollout/learner comparisons |
+| `plot_return_comparison.py` | One completed single-task MAPPO/MACA figure, mean and sample SD |
+| `plot_10x10_beta_sweep.py` | Seven-beta 10×10 comparison with vanilla |
+| `plot_shared_suite.py`, `plot_qmix_suite.py` | Original complete comparison exports |
+| `plot_results.py` | Upstream generic Sacred plotting utility |
+| `rename_result_directories.py` | Preview/apply descriptive names for legacy experiment folders |
+| `run.sh`, `run_interactive.sh`, `runalgo.sh`, `install_sc2.sh` | Upstream Docker/SC2 utilities |
+
+```bash
+./scripts/run_shared_no_reward_norm.sh --dry-run
+./scripts/run_shared_no_reward_norm.sh --tmux
+../.TPCA/bin/python scripts/plot_return_comparison.py --suite results/shared_suite/<experiment>
+../.TPCA/bin/python scripts/rename_result_directories.py
+../.TPCA/bin/python scripts/rename_result_directories.py --apply
+```
+
+Names follow `<task-or-group>__<methods/betas>__<reward-mode>__<budget>__<seed-count>__<UTC>_<id>`. Multi-task cohorts use `lbfNtasks`; `commands.json` contains the exact task matrix. Long descriptors are bounded to keep model-token filenames within filesystem limits.
+
+Legacy results are resolved through `results/directory_index.json`. Original command manifests and Sacred labels remain authoritative. Active cohorts retain a usable old path; a descriptive symlink is used on filesystems without atomic directory/symlink exchange. Rerun the rename tool after they complete to finalize that directory move.

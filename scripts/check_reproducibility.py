@@ -11,6 +11,7 @@ import tempfile
 
 from run_comparison import Job, ROOT, run_pool
 from run_shared_suite import parse_args as suite_args, stages_for
+from experiment_paths import create_run_directory, budget_name
 
 
 def digest(value):
@@ -142,8 +143,7 @@ def main(argv=None):
         parser.error("Steps and parallelism must be positive")
     parent = ROOT / "results/reproducibility"
     parent.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    output = Path(tempfile.mkdtemp(prefix=stamp + "_", dir=parent))
+    output = create_run_directory(parent, f"lbf3tasks__exact-reproducibility__{budget_name(args.steps)}__seed{args.seed}")
     jobs, pairs = [], {}
     for repeat in range(2):
         run_output = output / f"repeat_{repeat}"

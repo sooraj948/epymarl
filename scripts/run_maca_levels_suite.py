@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 from run_comparison import Job, ROOT, print_resources, resources, run_pool
+from experiment_paths import create_run_directory, describe_jobs
 
 
 SEEDS = (1587, 2398, 2875, 3370)
@@ -72,11 +73,9 @@ def main(argv=None):
         ], text=True).strip()
         print(f"Started in epymarl-maca window {window}; console log: {log_name}", flush=True)
         return 0
-    if args.dry_run:
-        output = parent / f"{stamp}_dry_run"
-    else:
-        parent.mkdir(parents=True, exist_ok=True)
-        output = Path(tempfile.mkdtemp(prefix=f"{stamp}_", dir=parent))
+    preview = jobs_for(parent / "preview", args.smoke)
+    description = "levels__" + describe_jobs(preview, [task[0] for task in TASKS])
+    output = create_run_directory(parent, description, args.dry_run)
     jobs = jobs_for(output, args.smoke)
     print(f"Suite output: {output}", flush=True)
     print(f"{len(jobs)} jobs in one shared pool; at most eight simultaneous trainers", flush=True)

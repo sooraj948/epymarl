@@ -4,9 +4,21 @@ This fork augments EPyMARL MAPPO with online random-donor MACA credit. The share
 MAPPO configuration retains the stock recurrent actors, agent-conditioned shared
 centralized critic, entropy coefficient 0.001, and reward standardization.
 
+All operational launchers and plotting utilities now live in [`scripts/`](scripts/README.md).
+For example, use `./scripts/run_shared_no_reward_norm.sh --tmux` for the shared
+recurrent 8×8 cooperative MAPPO/MACA β=0.1 ablation (1M steps, four seeds,
+four concurrent trainers). Preview any launch with `--dry-run`.
+
+Experiment folders now have descriptive names, such as
+`8x8_2p2f_coop__mappo+maca-b0p1__no-reward-norm__1m__4seeds__<UTC>_<id>`.
+Existing cohorts are catalogued in `results/directory_index.json`; original
+Sacred labels, metrics and command manifests are preserved. Plotters and the
+shared-suite resume command accept legacy cohort paths through that index.
+[Walkthrough 86](docs/walkthrough-86.md) describes the organization and migration.
+
 Recurrent **QMIX for LBF** now has a matched baseline and two MACA variants:
 `qmix_lbf`, `maca_qmix_aux` (individual return regularization), and
-`maca_qmix_sum` (summed team bonus). Run `./run_qmix_suite.sh --dry-run` to
+`maca_qmix_sum` (summed team bonus). Run `./scripts/run_qmix_suite.sh --dry-run` to
 review the experiment matrix, or add `--smoke --tasks 8x8_2p2f_coop` for a
 short execution check. [Walkthrough 83](docs/walkthrough-83.md) records the
 major choices, exact objectives, prescribed settings, replay rules and checks.
@@ -16,8 +28,8 @@ updates the placement formulas and checkpoint behavior; terminal injection is
 available explicitly with `maca.injection=last_step` on a direct Sacred command.
 
 For **8x8 three-player/two-food and 10x10 three-player/three-food LBF only**,
-use `./run_qmix_3agent_lbf.sh --dry-run` to preview or
-`./run_qmix_3agent_lbf.sh --tmux` to launch. This wrapper fixes the three methods
+use `./scripts/run_qmix_3agent_lbf.sh --dry-run` to preview or
+`./scripts/run_qmix_3agent_lbf.sh --tmux` to launch. This wrapper fixes the three methods
 and MACA beta at **0.1**, with four seeds per method/task: 24 jobs, 2M steps per
 8x8 run and 4M per 10x10 run. Task groups run sequentially with at most eight
 trainers. `--max-parallel`, `--seeds` and `--smoke` remain available.
@@ -25,12 +37,12 @@ trainers. `--max-parallel`, `--seeds` and `--smoke` remain available.
 Plot the completed QMIX comparison with
 `../.TPCA/bin/python scripts/plot_qmix_suite.py`. Combined and per-task PNG/PDF
 figures, four-seed mean/standard-deviation curves, raw returns and a checked run
-index are saved under `results/qmix_suite/20261026T215504Z_hgzxw55j/plots/`.
+index are saved under `results/qmix_suite/lbf2tasks__qmix+individual_aux+team_sum__reward-norm__2m-4m__4seeds__20261026T215504Z_hgzxw55j/plots/`.
 The plots use raw environment returns, uniform MACA beta 0.1, and no smoothing.
 
 ```bash
-./run_shared_suite.sh --dry-run
-./run_shared_suite.sh --tmux
+./scripts/run_shared_suite.sh --dry-run
+./scripts/run_shared_suite.sh --tmux
 ```
 
 `--tmux` starts a detached window in the **existing** `epymarl-maca` session.
@@ -39,13 +51,13 @@ wrapper selects `../.TPCA/bin/python`, or `MACA_PYTHON` if set. Dependencies are
 in [`requirements-maca.txt`](requirements-maca.txt); Python 3.10 is tested.
 
 For the additional **MACA-only 10x10 three-player, three-food experiment**, use
-`./run_maca_10x10.sh --tmux`. It runs betas 0.08, 0.1 and 0.15 across all four
+`./scripts/run_maca_10x10.sh --tmux`. It runs betas 0.08, 0.1 and 0.15 across all four
 seeds, 4M steps per run, with at most eight concurrent jobs. It opens a
 `maca-10x10` window in the existing session. See
 [walkthrough 81](docs/walkthrough-81.md) for settings and commands.
 
 To estimate shared reward statistics **after shaping**, run
-`./run_maca_10x10_shaped_norm.sh --tmux`. It selects betas 0.08 and 0.1, four
+`./scripts/run_maca_10x10_shaped_norm.sh --tmux`. It selects betas 0.08 and 0.1, four
 seeds, 4M steps per run and eight concurrent trainers. The option is
 `maca.reward_standardization=shaped`; `environment` retains the previous default.
 One running mean/std is fitted to all agents' valid shaped rewards per batch.
@@ -80,7 +92,7 @@ rollouts and learner states at identical seeds. **The policy retains EPyMARL fiv
 teacher uses GAE; this remains a major experimental issue.**
 
 The earlier separate, feedforward comparison remains available through
-`./run_maca_comparison.sh --max-parallel 8`, `maca_baseline_ns` and
+`./scripts/run_maca_comparison.sh --max-parallel 8`, `maca_baseline_ns` and
 `maca_mappo_ns`. Its settings and resource benchmarks are documented in
 [walkthrough 77](docs/walkthrough-77.md).
 
@@ -129,7 +141,7 @@ When using the `common_reward=True` setup in environments which naturally provid
 We now support logging to W&B! To log data to W&B, you need to install the library with `pip install wandb` and setup W&B (see their [documentation](https://docs.wandb.ai/quickstart)). After, follow [our instructions](#weights-and-biases).
 
 ### Plotting script
-We have added a simple plotting script under `plot_results.py` to load data from sacred logs and visualise them for executed experiments. For more details, see [the documentation here](#plotting).
+We have added a simple plotting script under `scripts/plot_results.py` to load data from sacred logs and visualise them for executed experiments. For more details, see [the documentation here](#plotting).
 
 
 ## Update as of *15th July 2023*!
@@ -372,7 +384,7 @@ To only evaluate loaded models without any training, set the `checkpoint_path` a
 
 # Plotting
 
-The plotting script provided as `plot_results.py` supports plotting of any logged metric, can apply simple window-smoothing, aggregates results across multiple runs of the same algorithm, and can filter which results to plot based on algorithm and environment names.
+The plotting script provided as `scripts/plot_results.py` supports plotting of any logged metric, can apply simple window-smoothing, aggregates results across multiple runs of the same algorithm, and can filter which results to plot based on algorithm and environment names.
 
 If multiple configs of the same algorithm exist within the loaded data and you only want to plot the best config per algorithm, then add the `--best_per_alg` argument! If this argument is not set, the script will visualise all configs of each (filtered) algorithm and show the values of the hyperparameter config that differ across all present configs in the legend.
 

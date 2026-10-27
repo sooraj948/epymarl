@@ -12,6 +12,8 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 import numpy as np
 
+from experiment_paths import resolve_result_path, suite_labels
+
 
 ROOT = Path(__file__).resolve().parents[1]
 METHODS = ["mappo", "maca_beta_0p08", "maca_beta_0p1", "maca_beta_0p15", "coma"]
@@ -70,6 +72,8 @@ def align_metric(runs, metric, points=401, methods=None):
 
 
 def discover_runs(suite, sacred):
+    suite = resolve_result_path(suite)
+    labels = suite_labels(suite)
     manifest = json.loads((suite / "commands.json").read_text())
     environments = {stage["environment"]: stage["task"] for stage in manifest}
     budgets = {stage["task"]: stage["jobs"][0]["budget_steps"] for stage in manifest}
@@ -81,13 +85,13 @@ def discover_runs(suite, sacred):
         folder = config_file.parent
         provenance_file = folder / "import_provenance.json"
         provenance = json.loads(provenance_file.read_text()) if provenance_file.exists() else {}
-        imported = provenance.get("suite_label") == suite.name
-        if config.get("label") != suite.name and not imported:
+        imported = provenance.get("suite_label") in labels
+        if config.get("label") not in labels and not imported:
             continue
         environment = config["env_args"]["key"]
         if environment not in environments:
             raise ValueError(f"Unexpected suite environment at {folder}")
-        method = provenance["method"] if imported else config["name"].split("_" + suite.name)[0]
+        method = provenance["method"] if imported else config["name"].split("_" + config["label"])[0]
         task, seed = environments[environment], int(config["seed"])
         key = (task, method, seed)
         if key not in expected or key in found:
@@ -155,7 +159,7 @@ def main(argv=None):
     parser.add_argument("--suite", type=Path, default=ROOT / "results/shared_suite/20261025T224414Z_wwvf5p9f")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
-    suite = args.suite.resolve()
+    suite = resolve_result_path(args.suite)
     output = args.output.resolve() if args.output else suite / "plots"
     runs, budgets = discover_runs(suite, ROOT / "results/sacred")
     output.mkdir(parents=True, exist_ok=True)
