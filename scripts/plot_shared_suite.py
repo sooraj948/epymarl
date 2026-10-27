@@ -50,7 +50,7 @@ def metric_series(metrics, metric):
     return steps, np.asarray([points[step] for step in steps])
 
 
-def align_metric(runs, metric, points=401):
+def align_metric(runs, metric, points=401, methods=None):
     """Interpolate within support shared by every run; never invent endpoint values."""
     series = [(run, *metric_series(run.metrics, metric)) for run in runs]
     start = max(steps[0] for _, steps, _ in series)
@@ -59,7 +59,7 @@ def align_metric(runs, metric, points=401):
         raise ValueError("Runs have no shared time support")
     grid = np.linspace(start, stop, points)
     groups = {}
-    for method in METHODS:
+    for method in METHODS if methods is None else methods:
         selected = [(run, steps, values) for run, steps, values in series if run.method == method]
         if not selected:
             continue

@@ -22,6 +22,12 @@ and MACA beta at **0.1**, with four seeds per method/task: 24 jobs, 2M steps per
 8x8 run and 4M per 10x10 run. Task groups run sequentially with at most eight
 trainers. `--max-parallel`, `--seeds` and `--smoke` remain available.
 
+Plot the completed QMIX comparison with
+`../.TPCA/bin/python scripts/plot_qmix_suite.py`. Combined and per-task PNG/PDF
+figures, four-seed mean/standard-deviation curves, raw returns and a checked run
+index are saved under `results/qmix_suite/20261026T215504Z_hgzxw55j/plots/`.
+The plots use raw environment returns, uniform MACA beta 0.1, and no smoothing.
+
 ```bash
 ./run_shared_suite.sh --dry-run
 ./run_shared_suite.sh --tmux
