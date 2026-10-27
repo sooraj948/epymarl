@@ -14,6 +14,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `run_maca_comparison.sh` | Earlier separate/feedforward MAPPO/MACA/COMA comparison |
 | `run_qmix_suite.sh`, `run_qmix_3agent_lbf.sh` | QMIX and both MACA variants |
 | `run_maca_levels_suite.py` | Level-aware MACA on the two three-player/two-food tasks |
+| `run_vanilla_10x10_comparison.py` | Four parallel 2M-step vanilla 10×10 3p2f seeds; automatically plot against completed level-aware MACA, truncated to 2M |
 | `check_reproducibility.py` | Fresh-process exact rollout/learner comparisons |
 | `plot_return_comparison.py` | Completed single-task MAPPO/MACA mean/SD figure; `--per-seed` adds one figure containing all seed curves |
 | `plot_10x10_beta_sweep.py` | Seven-beta 10×10 comparison with vanilla |
@@ -26,6 +27,8 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 ./scripts/run_shared_no_reward_norm.sh --dry-run
 ./scripts/run_shared_no_reward_norm.sh --tmux
 ../.TPCA/bin/python scripts/plot_return_comparison.py --suite results/shared_suite/<experiment>
+../.TPCA/bin/python scripts/run_vanilla_10x10_comparison.py --dry-run
+../.TPCA/bin/python scripts/run_vanilla_10x10_comparison.py --tmux
 ../.TPCA/bin/python scripts/rename_result_directories.py
 ../.TPCA/bin/python scripts/rename_result_directories.py --apply
 ```
@@ -33,3 +36,13 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 Names follow `<task-or-group>__<methods/betas>__<reward-mode>__<budget>__<seed-count>__<UTC>_<id>`. Multi-task cohorts use `lbfNtasks`; `commands.json` contains the exact task matrix. Long descriptors are bounded to keep model-token filenames within filesystem limits.
 
 Legacy results are resolved through `results/directory_index.json`. Original command manifests and Sacred labels remain authoritative. Active cohorts retain a usable old path; a descriptive symlink is used on filesystems without atomic directory/symlink exchange. Rerun the rename tool after they complete to finalize that directory move.
+
+The vanilla 10×10 comparison runs seeds 1587, 2398, 2875 and 3370 concurrently on
+`Foraging-10x10-3p-2f-v3`, with stock shared recurrent MAPPO, environment reward
+standardization and a 50-step horizon. After all four complete successfully, it
+saves training/evaluation PNG/PDF figures and CSV/metadata exports in the new
+suite's `plots/` directory. MACA's existing 4M-step records remain unchanged;
+displayed/exported curves stop at 2M and aggregate curves use common observed
+support without extrapolation. `--smoke` validates the complete pipeline with
+four 6k-step jobs; `--plot-only --suite <baseline-suite>` regenerates the plot.
+`--maca-suite <path>` selects the completed MACA source cohort explicitly.
