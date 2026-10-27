@@ -15,7 +15,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `run_qmix_suite.sh`, `run_qmix_3agent_lbf.sh` | QMIX and both MACA variants |
 | `run_maca_levels_suite.py` | Level-aware MACA on the two three-player/two-food tasks |
 | `check_reproducibility.py` | Fresh-process exact rollout/learner comparisons |
-| `plot_return_comparison.py` | One completed single-task MAPPO/MACA figure, mean and sample SD |
+| `plot_return_comparison.py` | Completed single-task MAPPO/MACA mean/SD figure; `--per-seed` adds one figure containing all seed curves |
 | `plot_10x10_beta_sweep.py` | Seven-beta 10×10 comparison with vanilla |
 | `plot_shared_suite.py`, `plot_qmix_suite.py` | Original complete comparison exports |
 | `plot_results.py` | Upstream generic Sacred plotting utility |

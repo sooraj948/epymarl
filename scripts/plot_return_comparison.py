@@ -13,9 +13,59 @@ from experiment_paths import ROOT, resolve_result_path, settings_for
 from plot_shared_suite import metric_series, write_csv
 
 
+def plot_per_seed(found, methods, colors, stage, output, stem, mode):
+    seeds = sorted({run["seed"] for run in found.values()})
+    by_seed = {(run["method"], run["seed"]): run for run in found.values()}
+    if len(by_seed) != len(methods) * len(seeds):
+        raise ValueError("Per-seed comparisons require the same seed IDs for every method")
+    fig, axes = plt.subplots(2, len(seeds), figsize=(4.5 * len(seeds), 8),
+                             sharex=True, sharey=True, squeeze=False)
+    budget = max(job["budget_steps"] for job in stage["jobs"])
+    for col, seed in enumerate(seeds):
+        for row, (metric, title) in enumerate((("return_mean", "Training return"),
+                                              ("test_return_mean", "Evaluation return"))):
+            ax = axes[row, col]
+            for method in methods:
+                run = by_seed[method, seed]
+                steps, values = metric_series(run["metrics"], metric)
+                config = run["config"]
+                label = ("Vanilla MAPPO" if method.startswith("mappo") else
+                         f"MACA β={float(config['maca']['beta']):g}" if method.startswith("maca") else method)
+                ax.plot(steps / 1e6, values, color=colors[method], lw=1.8, label=label)
+            ax.set_title(f"Seed {seed} · {title}", fontsize=11, pad=10)
+            ax.set_xlim(0, budget / 1e6)
+            ax.set_ylim(-.025, 1.025)
+            ax.grid(alpha=.18)
+            ax.spines[["top", "right"]].set_visible(False)
+            if row == 1:
+                ax.set_xlabel("Environment steps (millions)")
+            if col == 0:
+                ax.set_ylabel("Summed environment return")
+    fig.suptitle(f"LBF {stage['task'].replace('_', ' · ')} — {mode}", fontsize=16, y=.98)
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(.5, .94),
+               ncol=len(methods), frameon=False, fontsize=11)
+    fig.text(.5, .025, "Each column is one training seed · Original logged returns · No smoothing or cross-seed averaging",
+             ha="center", fontsize=9, color="#475569")
+    fig.tight_layout(rect=(0, .055, 1, .88))
+    for suffix in ("png", "pdf"):
+        fig.savefig(output / f"{stem}_per_seed.{suffix}", dpi=180, facecolor="white")
+    plt.close(fig)
+    (output / f"{stem}_per_seed_metadata.json").write_text(json.dumps({
+        "seeds": seeds, "methods": methods, "panels": 2 * len(seeds),
+        "metrics": ["return_mean", "test_return_mean"],
+        "aggregation": "none; original logged points per seed", "smoothing": "none",
+        "sources": [{key: value for key, value in run.items() if key not in {"metrics", "config"}}
+                    for run in found.values()],
+    }, indent=2) + "\n")
+    print(output / f"{stem}_per_seed.png")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--suite", type=Path, required=True)
+    parser.add_argument("--per-seed", action="store_true",
+                        help="Also save one figure with training/evaluation panels for every seed")
     args = parser.parse_args()
     suite = resolve_result_path(args.suite)
     stages = json.loads((suite / "commands.json").read_text())
@@ -90,6 +140,8 @@ def main():
     for suffix in ("png", "pdf"):
         fig.savefig(output / f"{stem}.{suffix}", dpi=180, facecolor="white")
     plt.close(fig)
+    if args.per_seed:
+        plot_per_seed(found, methods, colors, stage, output, stem, mode)
     write_csv(output / f"{stem}_summary.csv", summaries)
     write_csv(output / f"{stem}_mean_std.csv", aggregated)
     (output / f"{stem}_metadata.json").write_text(json.dumps({
