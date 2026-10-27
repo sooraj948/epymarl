@@ -18,6 +18,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `check_reproducibility.py` | Fresh-process exact rollout/learner comparisons |
 | `plot_return_comparison.py` | Completed single-task MAPPO/MACA mean/SD figure; `--per-seed` adds one figure containing all seed curves |
 | `plot_10x10_beta_sweep.py` | Seven-beta 10×10 comparison with vanilla |
+| `analyze_reward_standardization.py` | Reconstruct raw environment, signed intrinsic, shaped and standardized training returns from existing ledgers; exports first/full/last windows and progression curves |
 | `plot_shared_suite.py`, `plot_qmix_suite.py` | Original complete comparison exports |
 | `plot_results.py` | Upstream generic Sacred plotting utility |
 | `rename_result_directories.py` | Preview/apply descriptive names for legacy experiment folders |
