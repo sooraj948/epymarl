@@ -26,6 +26,7 @@ from maca.encoders import StateActionOccupancyEncoder
 from maca.reducers import TrajectoryReturnRegressor
 from maca.shaper import CounterfactualRewardShaper
 from maca.trajectory_logging import to_jsonable
+from maca.lbf_registration import ensure_lbf_task
 
 
 def state_from_observations(observations, config):
@@ -99,7 +100,7 @@ class MACAAdapter:
     options = {
         "beta", "beta_threshold", "beta_ramp", "fit_freq", "mixer_epochs",
         "mixer_batch_size", "n_samples", "buffer_capacity", "warmup_episodes",
-        "shape_wins", "ppo_gae_lambda", "reward_standardization",
+        "shape_wins", "shape_nonperfect", "ppo_gae_lambda", "reward_standardization",
     }
 
     def _validate_algorithm(self, args):
@@ -149,6 +150,10 @@ class MACAAdapter:
             if name != "reward_standardization":
                 setattr(c, name, value)
         c.shape_wins = bool(args.maca.get("shape_wins", False))
+        if not isinstance(c.shape_nonperfect, bool):
+            raise ValueError("shape_nonperfect must be a boolean")
+        if c.shape_nonperfect and c.shape_wins:
+            raise ValueError("Choose shape_nonperfect or shape_wins, not both")
         for name in ("fit_freq", "mixer_epochs", "mixer_batch_size", "n_samples", "buffer_capacity"):
             value = getattr(c, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
@@ -179,6 +184,7 @@ class MACAAdapter:
         )
         with self.isolated_rng():
             # Validate the task before generating the donor cache.
+            ensure_lbf_task(key)
             env = gym.make(key)
             try:
                 if env.unwrapped.sight < c.grid_size:
@@ -242,6 +248,8 @@ class MACAAdapter:
             "signature_schema": "occupancy_food_coordinates_levels_v2",
             "signature_context_dim": occupancy_goal_context_dim(self.config),
             "counterfactual_levels": "factual_agent_and_initial_food_levels_fixed",
+            "shaping_eligibility": ("return_below_one_and_food_remaining" if self.config.shape_nonperfect
+                                    else "all_episodes" if self.config.shape_wins else "nonpositive_return"),
             "teacher_score": "negative_mean_gae_without_advantage_standardization",
             "teacher_reward_units": (
                 "environment_rewards_in_previous_shaped_reward_units" if self.reward_standardization == "shaped"
@@ -342,7 +350,7 @@ class MACAAdapter:
 
     def load_state_dict(self, state):
         expected = {k: v for k, v in vars(self.config).items() if k != "random_donor_bank"}
-        recorded = {"occupancy_level_input": False, **state["config"]}
+        recorded = {"occupancy_level_input": False, "shape_nonperfect": False, **state["config"]}
         if (state["version"] != 1 or recorded != expected
                 or state.get("standardise_rewards", False) != self.standardise_rewards
                 or state.get("reward_standardization", "environment") != self.reward_standardization):

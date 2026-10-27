@@ -8,6 +8,7 @@ import numpy as np
 
 from .multiagentenv import MultiAgentEnv
 from .wrappers import FlattenObservation
+from maca.lbf_registration import ensure_lbf_task
 import envs.pretrained as pretrained  # noqa
 
 try:
@@ -36,6 +37,7 @@ class GymmaWrapper(MultiAgentEnv):
         reward_scalarisation,
         **kwargs,
     ):
+        ensure_lbf_task(key)
         self._env = gym.make(f"{key}", **kwargs)
         self._env = TimeLimit(self._env, max_episode_steps=time_limit)
         self._env = FlattenObservation(self._env)

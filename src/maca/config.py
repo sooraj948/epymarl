@@ -25,6 +25,7 @@ class MACAConfig:
     
     # MACA reward shaping
     beta: float = 1.0  # intrinsic reward weight
+    shape_nonperfect: bool = False  # Shape R < 1 with food remaining; exclude perfect wins
     beta_mode: str = "dynamic" # options: dynamic, fixed, normalized_adv, critic_confidence
     beta_saturation_c: float = 1.0 # saturation constant c for critic_confidence gating
     running_stat_decay: float = 0.01 # decay rate for EMA in running stats (std, var)

@@ -50,3 +50,4 @@ maca:
   mixer_epochs: 20
   warmup_episodes: 0
   shape_wins: False
+  shape_nonperfect: False

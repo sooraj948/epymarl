@@ -26,6 +26,28 @@ ROOT = Path(__file__).resolve().parents[1]
 torch.set_num_threads(1)
 
 
+def test_nonperfect_mode_manifest_and_checkpoint_compatibility(tmp_path):
+    args = arguments(tmp_path, token="nonperfect", shared=True)
+    args.maca["shape_nonperfect"] = True
+    batch = rollout_batch(args)
+    model = learner(args, batch)
+    assert model.adapter.config.shape_nonperfect is True
+    manifest = json.loads((model.adapter.output / "manifest.json").read_text())
+    assert manifest["shaping_eligibility"] == "return_below_one_and_food_remaining"
+    checkpoint = model.adapter.state_dict()
+    legacy = copy.deepcopy(checkpoint)
+    legacy["config"].pop("shape_nonperfect")
+    with pytest.raises(ValueError, match="configuration"):
+        model.adapter.load_state_dict(legacy)
+    default = learner(arguments(tmp_path, token="default", shared=True), batch)
+    default.adapter.load_state_dict(legacy)  # Missing field means the historical zero-return rule.
+    with pytest.raises(ValueError, match="configuration"):
+        default.adapter.load_state_dict(checkpoint)
+    args.maca["shape_wins"] = True
+    with pytest.raises(ValueError, match="Choose shape_nonperfect"):
+        learner(args, batch)
+
+
 def arguments(tmp_path, beta=0.1, token="test", shared=False, normalization="environment"):
     config = {}
     for name in ("default.yaml", "envs/gymma.yaml", "algs/maca_mappo_ns.yaml"):

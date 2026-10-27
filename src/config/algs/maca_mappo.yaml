@@ -34,3 +34,4 @@ maca:
   mixer_epochs: 20
   warmup_episodes: 0
   shape_wins: False
+  shape_nonperfect: False  # True: shape R < 1, including partial collections; skip cleared boards.

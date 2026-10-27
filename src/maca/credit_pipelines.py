@@ -20,6 +20,14 @@ ORACLE_ROLLOUTS = 3
 MIXER_MIN_EPISODES = 50
 
 
+def shaping_eligible(config, env_return, final_state):
+    if getattr(config, "shape_nonperfect", False):
+        # A fully cleared board is a perfect win even if float32 normalized
+        # rewards sum to slightly less than 1. Partial boards use strict R < 1.
+        return bool(env_return < 1 and np.any(np.asarray(final_state["food_grid"]) > 0))
+    return bool(env_return <= 0 or getattr(config, "shape_wins", False))
+
+
 class StdScaledScorer:
     """Scale mixer outputs without changing its stored targets or training units."""
 
@@ -578,7 +586,7 @@ class CreditPipeline:
             if self.random_donor_trajectories is not None:
                 self.shaper._X_loss = self.random_donor_signatures
                 self.shaper._loss_trajs = self.random_donor_trajectories
-        eligible = env_return <= 0 or c.shape_wins
+        eligible = shaping_eligible(c, env_return, final_state)
         ready = (not self.mixer or
                  (ep >= c.warmup_episodes and enough_episodes and getattr(self.density, "_is_fitted", False)))
         if self.random_bank is not None:
