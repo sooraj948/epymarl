@@ -24,7 +24,7 @@ class MACAPPOLearner(PPOLearner):
         self._preparation_seconds = 0.0
         if beta > 0:
             from modules.maca_adapter import MACAAdapter
-            self.adapter = MACAAdapter(args, scheme, self.critic, logger)
+            self.adapter = MACAAdapter(args, scheme, self.critic, logger, policy_mac=self.mac)
 
     def train(self, batch, t_env, episode_num):
         if self.adapter is None:

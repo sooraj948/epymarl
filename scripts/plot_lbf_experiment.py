@@ -51,6 +51,8 @@ def plot_experiment(stage, cohorts, output, limit=None):
               "maca_zero": "MACA β=0.1 · Zero-return shaping",
               "maca_nonperfect": "MACA β=0.1 · Shape R < 1"}
     colors = {"mappo": "#2563eb", "maca": "#d97706", "maca_zero": "#d97706", "maca_nonperfect": "#15803d"}
+    labels.update(stage.get("plot_labels", {}))
+    colors.update(stage.get("plot_colors", {}))
     plots = output / "plots"
     plots.mkdir(parents=True, exist_ok=True)
     fig, axes = plt.subplots(1, 2, figsize=(14.5, 6.2))
@@ -96,15 +98,16 @@ def plot_experiment(stage, cohorts, output, limit=None):
         ax.set_ylim(-.025, 1.025)
         ax.grid(alpha=.18)
         ax.spines[["top", "right"]].set_visible(False)
-    title = f"Experiment {stage['number']} · LBF {stage['task'].replace('_', ' · ')}"
+    title = stage.get("plot_title", f"Experiment {stage['number']} · LBF {stage['task'].replace('_', ' · ')}")
     handles, legend_labels = axes[0].get_legend_handles_labels()
     for current, per_seed in ((fig, False), (seed_fig, True)):
         current.suptitle(title + (" — Per-seed comparison" if per_seed else " — MAPPO vs MACA"), fontsize=16, y=.98)
         current.legend(handles, legend_labels, loc="upper center", bbox_to_anchor=(.5, .93),
-                       ncol=len(cohorts), frameon=False, fontsize=10)
+                       ncol=min(3, len(cohorts)), frameon=False, fontsize=10)
         detail = ("Each column is one matched seed · Original logged points" if per_seed else
                   f"Mean ±1 sample SD across {len(seeds)} seeds · Faint lines: individual seeds")
-        current.text(.5, .025, detail + f" · No smoothing\nLevel-aware MACA · Raw environment returns · Display capped at {limit / 1e6:g}M steps; no extrapolation",
+        note = stage.get("plot_note", "Level-aware MACA")
+        current.text(.5, .025, detail + f" · No smoothing\n{note} · Raw environment returns · Display capped at {limit / 1e6:g}M steps; no extrapolation",
                      ha="center", fontsize=9, color="#475569")
         current.tight_layout(rect=(0, .09, 1, .85 if per_seed else .82))
         stem = "comparison_per_seed" if per_seed else "comparison"

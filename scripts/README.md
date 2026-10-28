@@ -24,6 +24,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `run_qmix_suite.sh`, `run_qmix_3agent_lbf.sh` | QMIX and both MACA variants |
 | `run_maca_levels_suite.py` | Level-aware MACA on the two three-player/two-food tasks |
 | `run_lbf_level_experiments.sh`, `.py` | Six requested level-aware MAPPO/MACA comparisons; reuse baselines, resume completed jobs, and automatically plot every group |
+| `run_lbf_cf_experiments.sh`, `.py` | Seven 3M-step cohorts: lower beta on three tasks, direct native CF, return-conditioned GAE and mean-V scores; reuse vanilla, compare after each cohort |
 | `plot_lbf_experiment.py` | Rebuild aggregate and combined per-seed plots from a group's `comparison_sources.json` |
 | `run_vanilla_10x10_comparison.py` | Four parallel 2M-step vanilla 10×10 3p2f seeds; automatically plot against completed level-aware MACA, truncated to 2M |
 | `check_reproducibility.py` | Fresh-process exact rollout/learner comparisons |
@@ -50,6 +51,8 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 ../.TPCA/bin/python scripts/run_vanilla_10x10_comparison.py --tmux
 ./scripts/run_lbf_level_experiments.sh --dry-run
 ./scripts/run_lbf_level_experiments.sh --tmux
+./scripts/run_lbf_cf_experiments.sh --dry-run
+./scripts/run_lbf_cf_experiments.sh --tmux
 ../.TPCA/bin/python scripts/rename_result_directories.py
 ../.TPCA/bin/python scripts/rename_result_directories.py --apply
 ```
@@ -57,6 +60,48 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 Names follow `<task-or-group>__<methods/betas>__<reward-mode>__<budget>__<seed-count>__<UTC>_<id>`. Multi-task cohorts use `lbfNtasks`; `commands.json` contains the exact task matrix. Long descriptors are bounded to keep model-token filenames within filesystem limits.
 
 Legacy results are resolved through `results/directory_index.json`. Original command manifests and Sacred labels remain authoritative. Active cohorts retain a usable old path; a descriptive symlink is used on filesystems without atomic directory/symlink exchange. Rerun the rename tool after they complete to finalize that directory move.
+
+The CF/score launcher runs **28 new jobs, 3M policy environment steps each**, with
+seeds 1587, 2398, 2875 and 3370. Groups run sequentially with four trainers by
+default (`--max-parallel` changes this). All mixer inputs contain factual agent
+and initial food levels. Existing vanilla baselines are reused and truncated to
+3M. The seven group numbers belong to this new script:
+
+| Group | Task | CF / score | Maximum beta | Shaped episodes |
+| --- | --- | --- | ---: | --- |
+| 1 | 15x15 3p5f | Mixer + splice, negative mean GAE | .075 | R = 0 |
+| 2 | 15x15 4p3f | Mixer + splice, negative mean GAE | .075 | R = 0 |
+| 3 | 10x10 3p3f | Mixer + splice, negative mean GAE | .075 | R = 0 |
+| 4 | 15x15 4p3f | Native true CF, negative mean GAE, no mixer | .1 | R = 0 |
+| 5 | 15x15 4p3f | Mixer + splice, return-conditioned mean GAE | .1 | R < 1 |
+| 6 | 15x15 4p3f | Mixer + splice, return-conditioned mean V | .08 | R < 1 |
+| 7 | 15x15 4p3f | Native true CF, return-conditioned mean V, no mixer | .08 | R < 1 |
+
+Return-conditioned scoring means **negative** mean GAE/V when the scored
+trajectory's raw return is zero and **positive** mean GAE/V above zero. Each
+true-CF trajectory uses its own return for this decision; splice mixers learn
+signed factual targets and predict hybrid scores. Perfect wins are excluded
+from shaping but remain training targets for mixers. Mean V averages pre-action
+joint-state critic values across time and agent identities. GAE uses the existing
+environment reward normalization, gamma and lambda; the sign condition always
+uses unstandardized return. Beta retains its existing performance ramp.
+
+True CF reconstructs the factual initial board in a separate native simulator,
+randomizes one agent over all six requested actions, and runs the other agents'
+current stochastic recurrent policy on counterfactual observations. It scores
+three full joint rollouts per ego directly, with local recurrent state and no
+mixer or donor bank. CF simulator steps are additional to the 3M training budget
+and are recorded in the credit ledger. The native terminal or 50-step limit ends
+each rollout, independently of the factual episode length.
+
+Every completed group writes aggregate/per-seed PNG/PDF, CSV and source metadata
+under `results/lbf_cf_experiments/<campaign>/<experiment>/plots/`. Plots include
+vanilla, earlier completed new variants on the same task, and a complete
+level-aware beta=.1 zero-return reference when available. Interrupted historical
+records are skipped explicitly. `--experiments 4 7` selects a subset, `--smoke`
+uses 6k per job, and `--resume <campaign> --tmux` reuses completed jobs and
+restarts unfinished jobs from scratch. Model saves retain only the latest
+successful checkpoint, including the final trained model.
 
 The vanilla 10×10 comparison runs seeds 1587, 2398, 2875 and 3370 concurrently on
 `Foraging-10x10-3p-2f-v3`, with stock shared recurrent MAPPO, environment reward

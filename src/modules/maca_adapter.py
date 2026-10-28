@@ -79,6 +79,18 @@ class EPyMARLScorer(FrozenPPOScorer):
         rewards = (np.asarray(team_rewards, dtype=np.float64) - self.reward_mean) / self.reward_std
         return super().advantage_score(states, rewards, bootstrap_state=bootstrap_state)
 
+    def trajectory_score(self, states, team_rewards):
+        """Sign decisions use raw returns; GAE retains the teacher reward units."""
+        if self.config.score_kind == "mean_value":
+            value = float(np.mean(self.values(states)))
+            if self.config.return_sign_switch and float(np.sum(team_rewards)) <= 0:
+                value = -value
+            return value
+        value = self.advantage_score(states, team_rewards)
+        if self.config.return_sign_switch and float(np.sum(team_rewards)) > 0:
+            value = -value
+        return value
+
     def values(self, states):
         observations = np.asarray([
             observations_from_state(state, self.config) for state in states
@@ -101,6 +113,7 @@ class MACAAdapter:
         "beta", "beta_threshold", "beta_ramp", "fit_freq", "mixer_epochs",
         "mixer_batch_size", "n_samples", "buffer_capacity", "warmup_episodes",
         "shape_wins", "shape_nonperfect", "ppo_gae_lambda", "reward_standardization",
+        "counterfactual_mode", "score_kind", "return_sign_switch",
     }
 
     def _validate_algorithm(self, args):
@@ -120,7 +133,7 @@ class MACAAdapter:
     def _make_scorer(self, critic, config):
         return EPyMARLScorer(critic, config)
 
-    def __init__(self, args, scheme, critic, logger):
+    def __init__(self, args, scheme, critic, logger, policy_mac=None):
         if not args.common_reward or args.reward_scalarisation != "sum":
             raise ValueError("MACA requires common_reward=True and reward_scalarisation=sum")
         if args.standardise_returns:
@@ -154,6 +167,18 @@ class MACAAdapter:
             raise ValueError("shape_nonperfect must be a boolean")
         if c.shape_nonperfect and c.shape_wins:
             raise ValueError("Choose shape_nonperfect or shape_wins, not both")
+        if c.counterfactual_mode not in {"splice", "true"}:
+            raise ValueError("counterfactual_mode must be splice or true")
+        if c.score_kind not in {"negative_mean_gae", "mean_value"}:
+            raise ValueError("score_kind must be negative_mean_gae or mean_value")
+        if not isinstance(c.return_sign_switch, bool):
+            raise ValueError("return_sign_switch must be a boolean")
+        if c.return_sign_switch and not c.shape_nonperfect:
+            raise ValueError("return_sign_switch requires shape_nonperfect=True")
+        if c.counterfactual_mode == "true" and (policy_mac is None or args.mac != "basic_mac"
+                                                or args.action_selector != "soft_policies"):
+            raise ValueError("True CF requires a shared basic_mac with soft_policies")
+        self.policy_mac = policy_mac
         for name in ("fit_freq", "mixer_epochs", "mixer_batch_size", "n_samples", "buffer_capacity"):
             value = getattr(c, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
@@ -164,7 +189,7 @@ class MACAAdapter:
                 or c.beta < 0 or c.beta_ramp < 0 or not 0 <= c.ppo_gae_lambda <= 1
                 or c.warmup_episodes < 0 or c.max_ep_len < 1):
             raise ValueError("Invalid MACA reward schedule or teacher GAE settings")
-        c.pipeline = 5
+        c.pipeline = 3 if c.counterfactual_mode == "true" else 5
         c.encoder_type, c.reducer_type = "occupancy", "trajectory_return"
         c.baseline_mode, c.beta_mode, c.r_int_injection = "multi_sample", "dynamic", "uniform"
         self._configure_algorithm(c, args)
@@ -172,7 +197,8 @@ class MACAAdapter:
         self.reward_standardization = args.maca.get("reward_standardization", "environment")
         self.output = Path(args.local_results_path) / "maca" / args.unique_token
         self.output.mkdir(parents=True, exist_ok=True)
-        c.random_donor_bank = str(self.output / "random_donors.json")
+        c.random_donor_bank = (str(self.output / "random_donors.json")
+                               if c.counterfactual_mode == "splice" else None)
         self.logger = logger
         self.episodes = 0
         self.returns = deque(maxlen=100)
@@ -197,7 +223,7 @@ class MACAAdapter:
             reducer = TrajectoryReturnRegressor(
                 encoder.joint_dim(c.n_agents) + occupancy_goal_context_dim(c),
                 lr=c.mixer_lr, epochs=c.mixer_epochs, batch_size=c.mixer_batch_size, seed=c.seed,
-            )
+            ) if c.counterfactual_mode == "splice" else None
             self.pipeline = CreditPipeline(
                 c, encoder, reducer, PassthroughDensityEstimator(),
                 CounterfactualRewardShaper(
@@ -244,13 +270,24 @@ class MACAAdapter:
 
     def _manifest_details(self, args):
         return {
-            "variant": "online_random_donor_splice", "policy_advantages": "epymarl_nstep",
-            "signature_schema": "occupancy_food_coordinates_levels_v2",
-            "signature_context_dim": occupancy_goal_context_dim(self.config),
-            "counterfactual_levels": "factual_agent_and_initial_food_levels_fixed",
+            "variant": ("online_native_true_cf" if self.config.counterfactual_mode == "true"
+                        else "online_random_donor_splice"), "policy_advantages": "epymarl_nstep",
+            "signature_schema": ("occupancy_food_coordinates_levels_v2" if self.pipeline.mixer
+                                 else "native_joint_states_no_mixer"),
+            "signature_context_dim": occupancy_goal_context_dim(self.config) if self.pipeline.mixer else 0,
+            "counterfactual_levels": ("factual_agent_and_initial_food_levels_fixed" if self.pipeline.mixer
+                                      else "native_dynamics_from_factual_initial_board"),
             "shaping_eligibility": ("return_below_one_and_food_remaining" if self.config.shape_nonperfect
                                     else "all_episodes" if self.config.shape_wins else "nonpositive_return"),
-            "teacher_score": "negative_mean_gae_without_advantage_standardization",
+            "teacher_score": ("negative_mean_gae_without_advantage_standardization"
+                              if self.config.score_kind == "negative_mean_gae" and not self.config.return_sign_switch
+                              else self.config.score_kind + ("_negative_at_zero_positive_above_zero"
+                                                             if self.config.return_sign_switch else "")),
+            "sign_condition": "each_scored_trajectory_raw_return",
+            "true_cf": ({"rollouts_per_agent": 3, "ego_policy": "uniform_all_six_actions",
+                         "teammates": "reactive_current_stochastic_policy", "mixer": False,
+                         "horizon": "native_terminal_or_configured_limit", "initial_board": "factual"}
+                        if self.config.counterfactual_mode == "true" else None),
             "teacher_reward_units": (
                 "environment_rewards_in_previous_shaped_reward_units" if self.reward_standardization == "shaped"
                 else "standardized_environment_rewards" if args.standardise_rewards else "raw_environment_rewards"),
@@ -296,7 +333,7 @@ class MACAAdapter:
                 running_avg = float(np.mean(self.returns))
                 credit, ledger = self.pipeline.process(
                     self.episodes, trajectories, states[:-1], states[-1], env_return,
-                    running_avg, None, None, None, None, team_rewards=rewards,
+                    running_avg, None, None, None, self.policy_mac, team_rewards=rewards,
                 )
                 fraction = (float(running_avg > c.beta_threshold) if c.beta_ramp == 0 else
                             float(np.clip((running_avg - c.beta_threshold) / c.beta_ramp, 0, 1)))
@@ -344,13 +381,16 @@ class MACAAdapter:
             "episodes": self.episodes, "returns": list(self.returns), "rng": self.rng,
             "pipeline": {k: v for k, v in vars(self.pipeline).items() if k not in excluded},
             "buffer": self.pipeline.buffer, "shaper": vars(self.pipeline.shaper),
-            "density": vars(self.pipeline.density), "mixer": self.pipeline.reducer.net.state_dict(),
-            "mixer_rng": self.pipeline.reducer._generator.get_state(),
+            "density": vars(self.pipeline.density),
+            "mixer": self.pipeline.reducer.net.state_dict() if self.pipeline.mixer else None,
+            "mixer_rng": self.pipeline.reducer._generator.get_state() if self.pipeline.mixer else None,
         })
 
     def load_state_dict(self, state):
         expected = {k: v for k, v in vars(self.config).items() if k != "random_donor_bank"}
-        recorded = {"occupancy_level_input": False, "shape_nonperfect": False, **state["config"]}
+        recorded = {"occupancy_level_input": False, "shape_nonperfect": False,
+                    "counterfactual_mode": "splice", "score_kind": "negative_mean_gae",
+                    "return_sign_switch": False, **state["config"]}
         if (state["version"] != 1 or recorded != expected
                 or state.get("standardise_rewards", False) != self.standardise_rewards
                 or state.get("reward_standardization", "environment") != self.reward_standardization):
@@ -362,6 +402,7 @@ class MACAAdapter:
         self.pipeline.buffer = state["buffer"]
         self.pipeline.shaper.__dict__.update(state["shaper"])
         self.pipeline.density.__dict__.update(state["density"])
-        self.pipeline.reducer.net.load_state_dict(state["mixer"])
-        self.pipeline.reducer._generator.set_state(state["mixer_rng"])
+        if self.pipeline.mixer:
+            self.pipeline.reducer.net.load_state_dict(state["mixer"])
+            self.pipeline.reducer._generator.set_state(state["mixer_rng"])
         self.pipeline.frozen.set_reward_normalization(*state.get("reward_moments", (0.0, 1.0)))

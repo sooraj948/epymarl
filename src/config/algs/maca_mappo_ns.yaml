@@ -40,6 +40,9 @@ save_model_interval: 100000
 learner: maca_ppo_learner
 name: maca_mappo_ns
 maca:
+  counterfactual_mode: splice
+  score_kind: negative_mean_gae
+  return_sign_switch: False
   reward_standardization: environment  # shaped additionally requires standardise_rewards=True.
   beta: 0.1
   beta_threshold: -0.01

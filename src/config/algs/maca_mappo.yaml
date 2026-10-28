@@ -24,6 +24,9 @@ eps_clip: 0.2
 name: "maca_mappo"
 t_max: 20050000
 maca:
+  counterfactual_mode: splice  # true: native joint rollouts, no mixer, three per ego
+  score_kind: negative_mean_gae  # or mean_value
+  return_sign_switch: False  # With shape_nonperfect: negative at R=0, positive at R>0
   reward_standardization: environment  # environment (existing) or shaped (pooled after shaping).
   beta: 0.1
   beta_threshold: -0.01

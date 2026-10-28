@@ -520,6 +520,8 @@ class CreditPipeline:
         return self.frozen.advantage_score(states, team_rewards, **kwargs) / self.score_divisor
 
     def target(self, states, final_state, team_rewards=None):
+        if hasattr(self.frozen, "trajectory_score"):
+            return self.frozen.trajectory_score(states, team_rewards)
         if self.pipeline in (1, 2):
             return (average_pbrs_score(states, self.config) if self.config.average_pbrs_score
                     else terminal_score(final_state, self.config))
@@ -610,6 +612,10 @@ class CreditPipeline:
             sign = "negative_" if getattr(c, "negate_mean_advantage_score", False) else ""
             ledger["score_type"] = f"{sign}mean_{kind}_advantage"
             ledger["critic_source"] = "online" if getattr(c, "online_critic_score", False) else "frozen"
+        if hasattr(self.frozen, "trajectory_score"):
+            ledger.update(score_type=c.score_kind, return_sign_switch=c.return_sign_switch,
+                          score_sign=(-1 if env_return <= 0 else 1) if c.return_sign_switch else
+                                     (-1 if c.score_kind == "negative_mean_gae" else 1))
         if self.score_std_scaling:
             ledger.update(unscaled_target=raw_target, score_std=self.score_std,
                           score_std_samples=self.score_std_samples, score_divisor=self.score_divisor)
@@ -740,6 +746,19 @@ class CreditPipeline:
             donor_ids = ([int(i) for i in diag["sampled_donor_indices"]]
                          if self.random_bank is not None else
                          [losses[i].episode for i in diag["sampled_donor_indices"]])
+        elif self.pipeline == 3 and getattr(c, "counterfactual_mode", "splice") == "true":
+            from .true_counterfactual import true_counterfactual_scores
+            factual = target
+            samples, cf_returns, simulator_steps = true_counterfactual_scores(
+                c, states[0], agents, self.oracle_rng,
+                lambda rollout_states, rewards: self.target(rollout_states, None, rewards),
+                samples=ORACLE_ROLLOUTS)
+            means = np.mean(samples, axis=1)
+            raw = factual - means
+            rewards = self._normalize(raw)
+            donor_ids = []
+            ledger.update(donor_source="native_true_cf_reactive_policy", cf_returns=cf_returns,
+                          simulator_steps=simulator_steps, mixer_used=False)
         elif self.pipeline == 3:
             from auxillary.reset_oracle import compute_oracle_counterfactual
             factual = target
