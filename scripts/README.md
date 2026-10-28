@@ -35,6 +35,8 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `summarize_reward_effect.py` | Export the latest validated original/environment/shaped probes as a comparison CSV and gradient-effect figure |
 | `probe_frozen_scenarios.py` | Rank saved MAPPO/MACA value-critic checkpoints on common boards; probe native 8x8 3p2f and 10x10 3p3f scenarios, random-ego replays, and saved mixer shaping without training |
 | `plot_mixer_prediction_errors.py` | Plot factual critic targets vs pre-refit mixer predictions and MSE by full-run training thirds and zero/partial/full return; export all prediction pairs and grouped metrics |
+| `compare_mixer_level_inputs.py` | Compare historical MAPPO mixer prediction errors with/without agent and food levels on matched seeds, beta and a common completed step window; export per-seed metrics and representative score plots |
+| `diagnose_mixer_fit_limits.py` | Relabel saved buffers with frozen critics and compare held-out fit with levels, more epochs, fewer records at matched optimizer steps, and wider networks; no policy training |
 | `plot_shared_suite.py`, `plot_qmix_suite.py` | Original complete comparison exports |
 | `plot_results.py` | Upstream generic Sacred plotting utility |
 | `rename_result_directories.py` | Preview/apply descriptive names for legacy experiment folders |

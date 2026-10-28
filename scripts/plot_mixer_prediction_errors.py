@@ -132,6 +132,8 @@ def write_csv(path, rows):
 
 
 def task_label(source):
+    if source.get("display_label"):
+        return source["display_label"]
     return source["task"].split("Foraging-")[-1].removesuffix("-v3").replace("-", " ")
 
 
@@ -184,8 +186,9 @@ def plot_task(source, grouped, statistics, output):
     fig.colorbar(density[0], ax=axes[:, :3].ravel().tolist(), location="bottom",
                  shrink=.6, aspect=55, pad=.025, label="Episodes per hexagon (logarithmic color scale)")
     fig.suptitle(f"{task_label(source)} | seed {source['seed']}, MACA β={source['beta']}\n"
-        "Prediction before refit vs factual negative-mean-GAE target • dashed line = exact prediction\n"
-        "Full-run thirds by environment steps; every finite prediction retained; panel axes scale independently",
+        "Prediction before refit vs factual negative-mean-GAE target • dashed line = exact prediction\n" +
+        source.get("stage_scope", "Full-run thirds by environment steps") +
+        "; every finite prediction retained; panel axes scale independently",
         fontsize=14)
     fig.savefig(output/f"{task}_prediction_errors.png", dpi=170)
     fig.savefig(output/f"{task}_prediction_errors.pdf")
