@@ -34,6 +34,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `diagnose_epymarl_reward_effect.py` | Fresh 10k-step shared MACA probe comparing shaped/unshaped n-step advantages and actor gradients; supports environment/shaped/no reward normalization and an uninstrumented reference |
 | `summarize_reward_effect.py` | Export the latest validated original/environment/shaped probes as a comparison CSV and gradient-effect figure |
 | `probe_frozen_scenarios.py` | Rank saved MAPPO/MACA value-critic checkpoints on common boards; probe native 8x8 3p2f and 10x10 3p3f scenarios, random-ego replays, and saved mixer shaping without training |
+| `plot_mixer_prediction_errors.py` | Plot factual critic targets vs pre-refit mixer predictions and MSE by full-run training thirds and zero/partial/full return; export all prediction pairs and grouped metrics |
 | `plot_shared_suite.py`, `plot_qmix_suite.py` | Original complete comparison exports |
 | `plot_results.py` | Upstream generic Sacred plotting utility |
 | `rename_result_directories.py` | Preview/apply descriptive names for legacy experiment folders |
