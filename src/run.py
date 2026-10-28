@@ -17,6 +17,7 @@ from runners import REGISTRY as r_REGISTRY
 from utils.general_reward_support import test_alg_config_supports_reward
 from utils.logging import Logger
 from utils.timehelper import time_left, time_str
+from utils.checkpointing import save_latest_checkpoint
 
 
 def run(_run, _config, _log):
@@ -93,6 +94,17 @@ def evaluate_sequential(args, runner):
         runner.save_replay()
 
     runner.close_env()
+
+
+def save_checkpoint(args, learner, logger, timestep):
+    directory = os.path.join(args.local_results_path, "models", args.unique_token)
+    logger.console_logger.info("Saving latest model at timestep {} in {}".format(timestep, directory))
+    saved = save_latest_checkpoint(learner.save_models, directory, timestep)
+    if args.use_wandb and args.wandb_save_model:
+        mirror = os.path.join(logger.wandb.dir, "models", args.unique_token)
+        save_latest_checkpoint(lambda destination: shutil.copytree(saved, destination, dirs_exist_ok=True),
+                               mirror, timestep)
+    return saved
 
 
 def run_sequential(args, logger):
@@ -239,27 +251,8 @@ def run_sequential(args, logger):
             runner.t_env - model_save_time >= args.save_model_interval
             or model_save_time == 0
         ):
+            save_checkpoint(args, learner, logger, runner.t_env)
             model_save_time = runner.t_env
-            save_path = os.path.join(
-                args.local_results_path, "models", args.unique_token, str(runner.t_env)
-            )
-            # "results/models/{}".format(unique_token)
-            os.makedirs(save_path, exist_ok=True)
-            logger.console_logger.info("Saving models to {}".format(save_path))
-
-            # learner should handle saving/loading -- delegate actor save/load to mac,
-            # use appropriate filenames to do critics, optimizer states
-            learner.save_models(save_path)
-
-            if args.use_wandb and args.wandb_save_model:
-                wandb_save_dir = os.path.join(
-                    logger.wandb.dir, "models", args.unique_token, str(runner.t_env)
-                )
-                os.makedirs(wandb_save_dir, exist_ok=True)
-                for f in os.listdir(save_path):
-                    shutil.copyfile(
-                        os.path.join(save_path, f), os.path.join(wandb_save_dir, f)
-                    )
 
         episode += args.batch_size_run
 
@@ -267,6 +260,9 @@ def run_sequential(args, logger):
             logger.log_stat("episode", episode, runner.t_env)
             logger.print_recent_stats()
             last_log_T = runner.t_env
+
+    if args.save_model and model_save_time != runner.t_env:
+        save_checkpoint(args, learner, logger, runner.t_env)
 
     runner.close_env()
     logger.console_logger.info("Finished Training")

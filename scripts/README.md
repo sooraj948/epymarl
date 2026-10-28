@@ -2,6 +2,15 @@
 
 Major choices: keep launchers, plots and maintenance tools here; derive repository paths from script locations; create descriptively named experiment folders; preserve historical scientific records.
 
+All future training launches through `src/main.py` retain **only the latest
+successfully saved model checkpoint per run** when `save_model=True`. Each save
+is written to a temporary directory and published before older numeric snapshot
+directories are removed. The final trained state is also saved at completion.
+This applies to MAPPO, MACA, COMA, QMIX and the other registered learners, plus
+local W&B model mirrors. No additional launcher flag is required; save intervals
+still control the frequency of recovery snapshots. Plots, metrics, logs and
+credit histories are independent of checkpoint retention.
+
 Run the commands below from the repository root. Shell wrappers choose `../.TPCA/bin/python` unless `MACA_PYTHON` is set. They also work when invoked by absolute path from another directory.
 
 | Script | Purpose |
