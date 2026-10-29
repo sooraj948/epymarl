@@ -25,6 +25,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `run_maca_levels_suite.py` | Level-aware MACA on the two three-player/two-food tasks |
 | `run_lbf_level_experiments.sh`, `.py` | Six requested level-aware MAPPO/MACA comparisons; reuse baselines, resume completed jobs, and automatically plot every group |
 | `run_lbf_cf_experiments.sh`, `.py` | Seven 3M-step cohorts: lower beta on three tasks, direct native CF, return-conditioned GAE and mean-V scores; reuse vanilla, compare after each cohort |
+| `run_10x10_signed_v.sh`, `.py` | Four 2M-step 10x10 3p3f splice ±V MACA seeds at beta .07, with levels; reuse existing vanilla and automatically export aggregate/per-seed comparisons capped at 2M |
 | `summarize_lbf_cf_auc.py` | Exact normalized training/evaluation AUCs for completed CF groups 1–6 and their plotted references; per-seed deltas, sample SD/variance and paired below-vanilla counts, excluding group 7 |
 | `summarize_best_maca_auc.py` | Five-task vanilla versus best completed compatible MACA comparison; normalized evaluation AUC, sample variance, paired seed counts and exact permutation p-values; excludes group 7 |
 | `plot_lbf_experiment.py` | Rebuild aggregate and combined per-seed plots from a group's `comparison_sources.json` |
