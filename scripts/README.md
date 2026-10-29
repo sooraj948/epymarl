@@ -25,6 +25,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `run_maca_levels_suite.py` | Level-aware MACA on the two three-player/two-food tasks |
 | `run_lbf_level_experiments.sh`, `.py` | Six requested level-aware MAPPO/MACA comparisons; reuse baselines, resume completed jobs, and automatically plot every group |
 | `run_lbf_cf_experiments.sh`, `.py` | Seven 3M-step cohorts: lower beta on three tasks, direct native CF, return-conditioned GAE and mean-V scores; reuse vanilla, compare after each cohort |
+| `summarize_lbf_cf_auc.py` | Exact normalized training/evaluation AUCs for completed CF groups 1–6 and their plotted references; per-seed deltas, sample SD/variance and paired below-vanilla counts, excluding group 7 |
 | `plot_lbf_experiment.py` | Rebuild aggregate and combined per-seed plots from a group's `comparison_sources.json` |
 | `run_vanilla_10x10_comparison.py` | Four parallel 2M-step vanilla 10×10 3p2f seeds; automatically plot against completed level-aware MACA, truncated to 2M |
 | `check_reproducibility.py` | Fresh-process exact rollout/learner comparisons |
@@ -53,6 +54,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 ./scripts/run_lbf_level_experiments.sh --tmux
 ./scripts/run_lbf_cf_experiments.sh --dry-run
 ./scripts/run_lbf_cf_experiments.sh --tmux
+../.TPCA/bin/python scripts/summarize_lbf_cf_auc.py --campaign results/lbf_cf_experiments/<campaign>
 ../.TPCA/bin/python scripts/rename_result_directories.py
 ../.TPCA/bin/python scripts/rename_result_directories.py --apply
 ```
