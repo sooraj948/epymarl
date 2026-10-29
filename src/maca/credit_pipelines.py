@@ -119,6 +119,24 @@ def average_pbrs_score(states, config):
     ]))
 
 
+def initial_td_mean_score(values, team_rewards, gamma, final_value=0.0):
+    """Average the initial value and each one-step return target.
+
+    Values are for pre-action states. Completed finite-horizon episodes use
+    final_value=0; an explicitly supplied bootstrap can represent a recording
+    cutoff. Rewards must already be in the same units as the critic values.
+    """
+    values = np.asarray(values, dtype=np.float64)
+    rewards = np.asarray(team_rewards, dtype=np.float64)
+    if values.ndim != 1 or rewards.shape != values.shape or not len(values):
+        raise ValueError("Initial TD mean needs one value and reward per pre-action state")
+    if (not np.isfinite(values).all() or not np.isfinite(rewards).all()
+            or not np.isfinite([gamma, final_value]).all() or not 0 <= gamma <= 1):
+        raise ValueError("Initial TD mean needs finite values/rewards/bootstrap and gamma in [0, 1]")
+    targets = rewards + gamma * np.r_[values[1:], final_value]
+    return float((values[0] + targets.sum()) / (len(values) + 1))
+
+
 def mean_td_advantage_score(values, team_rewards, gamma):
     """Mean one-step TD residual, with zero bootstrap at episode end."""
     values = np.asarray(values, dtype=np.float64)

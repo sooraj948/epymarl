@@ -26,6 +26,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `run_lbf_level_experiments.sh`, `.py` | Six requested level-aware MAPPO/MACA comparisons; reuse baselines, resume completed jobs, and automatically plot every group |
 | `run_lbf_cf_experiments.sh`, `.py` | Seven 3M-step cohorts: lower beta on three tasks, direct native CF, return-conditioned GAE and mean-V scores; reuse vanilla, compare after each cohort |
 | `run_10x10_signed_v.sh`, `.py` | Four 2M-step 10x10 3p3f splice ±V MACA seeds at beta .07, with levels; reuse existing vanilla and automatically export aggregate/per-seed comparisons capped at 2M |
+| `run_15x15_initial_td.sh`, `.py` | Four 3M-step 15x15 4p3f mixer-splice MACA seeds at beta .075; initial-value plus one-step-target score, levels and nonperfect shaping; reuse vanilla and export comparisons capped at 3M |
 | `summarize_lbf_cf_auc.py` | Exact normalized training/evaluation AUCs for completed CF groups 1–6 and their plotted references; per-seed deltas, sample SD/variance and paired below-vanilla counts, excluding group 7 |
 | `summarize_best_maca_auc.py` | Five-task vanilla versus best completed compatible MACA comparison; normalized evaluation AUC, sample variance, paired seed counts and exact permutation p-values; excludes group 7 |
 | `plot_lbf_experiment.py` | Rebuild aggregate and combined per-seed plots from a group's `comparison_sources.json` |
@@ -117,6 +118,34 @@ displayed/exported curves stop at 2M and aggregate curves use common observed
 support without extrapolation. `--smoke` validates the complete pipeline with
 four 6k-step jobs; `--plot-only --suite <baseline-suite>` regenerates the plot.
 `--maca-suite <path>` selects the completed MACA source cohort explicitly.
+
+The initial-TD launcher selects the alternate `maca.score_kind=initial_td_mean`:
+
+```text
+score = (V(s[0]) + sum_t(r_scaled[t] + gamma * V(s[t+1]))) / (T+1)
+```
+
+Rewards use the critic's current teacher reward units; completed finite episodes
+use terminal value zero. The initial value is included and each transition reward
+appears once. Existing `negative_mean_gae` and `mean_value` choices retain their
+behavior and the YAML default remains `negative_mean_gae`. The new launcher uses
+the exact positive formula without a return sign switch, beta max .075 with the
+existing performance ramp, and shaping on zero/partial returns with food left.
+Seeds are 1587/2398/2875/3370; each receives a 3M policy-step budget. It reuses
+vanilla and any complete historical level-aware beta=.1 reference for plots.
+
+```bash
+./scripts/run_15x15_initial_td.sh --dry-run
+./scripts/run_15x15_initial_td.sh --tmux
+./scripts/run_15x15_initial_td.sh --resume results/lbf_initial_td/<campaign> --tmux
+./scripts/run_15x15_initial_td.sh --smoke --max-parallel 4
+```
+
+Outputs use `results/lbf_initial_td/<descriptive-campaign>/`. The launcher writes
+the command manifest and experiment plan, supports locked resume without
+retraining completed seeds, and exports aggregate/per-seed PNG/PDF and CSV
+comparisons after all MACA seeds complete. `--smoke` uses 6k-step budgets and
+does not start full training. The shell wrapper works outside the repository.
 
 The six-experiment launcher uses the same four seeds and stock shared MAPPO
 parameters, environment reward normalization, level-aware MACA and maximum beta

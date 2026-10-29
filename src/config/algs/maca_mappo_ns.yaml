@@ -41,7 +41,7 @@ learner: maca_ppo_learner
 name: maca_mappo_ns
 maca:
   counterfactual_mode: splice
-  score_kind: negative_mean_gae
+  score_kind: negative_mean_gae  # or mean_value, initial_td_mean
   return_sign_switch: False
   reward_standardization: environment  # shaped additionally requires standardise_rewards=True.
   beta: 0.1

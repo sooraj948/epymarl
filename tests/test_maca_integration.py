@@ -185,8 +185,10 @@ def test_beta_zero_matches_baseline_parameters_and_updates(tmp_path, shared, nor
 
 
 @pytest.mark.parametrize("shared", [False, True])
-def test_real_credit_update_and_checkpoint_roundtrip(tmp_path, monkeypatch, shared):
+@pytest.mark.parametrize("score_kind", ["negative_mean_gae", "initial_td_mean"])
+def test_real_credit_update_and_checkpoint_roundtrip(tmp_path, monkeypatch, shared, score_kind):
     args = arguments(tmp_path, shared=shared)
+    args.maca["score_kind"] = score_kind
     batch = rollout_batch(args)
     torch.manual_seed(21)
     model = learner(args, batch)
@@ -219,7 +221,9 @@ def test_real_credit_update_and_checkpoint_roundtrip(tmp_path, monkeypatch, shar
     checkpoint = tmp_path / "checkpoint"
     checkpoint.mkdir()
     model.save_models(checkpoint)
-    restored = learner(arguments(tmp_path, token="restored", shared=shared), batch)
+    restored_args = arguments(tmp_path, token="restored", shared=shared)
+    restored_args.maca["score_kind"] = score_kind
+    restored = learner(restored_args, batch)
     restored.load_models(checkpoint)
     assert restored.adapter.episodes == model.adapter.episodes
     assert restored.critic_training_steps == model.critic_training_steps
@@ -237,6 +241,10 @@ def test_real_credit_update_and_checkpoint_roundtrip(tmp_path, monkeypatch, shar
     assert (model.adapter.output / "manifest.json").exists()
     manifest = json.loads((model.adapter.output / "manifest.json").read_text())
     assert manifest["signature_schema"] == "occupancy_food_coordinates_levels_v2"
+    if score_kind == "initial_td_mean":
+        assert manifest["teacher_score"] == score_kind
+        assert manifest["teacher_terminal_value"] == 0.
+        assert all(row["score_type"] == score_kind for row in rows)
     legacy = model.adapter.state_dict()
     legacy["config"].pop("occupancy_level_input")
     with pytest.raises(ValueError, match="configuration"):
