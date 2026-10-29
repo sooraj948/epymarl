@@ -27,6 +27,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `run_lbf_cf_experiments.sh`, `.py` | Seven 3M-step cohorts: lower beta on three tasks, direct native CF, return-conditioned GAE and mean-V scores; reuse vanilla, compare after each cohort |
 | `run_10x10_signed_v.sh`, `.py` | Four 2M-step 10x10 3p3f splice ±V MACA seeds at beta .07, with levels; reuse existing vanilla and automatically export aggregate/per-seed comparisons capped at 2M |
 | `run_15x15_initial_td.sh`, `.py` | Four 3M-step 15x15 4p3f mixer-splice MACA seeds at beta .075; initial-value plus one-step-target score, levels and nonperfect shaping; reuse vanilla and export comparisons capped at 3M |
+| `run_15x15_score_sweep.sh`, `.py` | Thirteen 15x15 4p3f beta/ramp/true-CF configurations, four seeds each and 3M per seed; one global pool of eight trainers; reuse vanilla and export per-configuration and group comparisons |
 | `summarize_lbf_cf_auc.py` | Exact normalized training/evaluation AUCs for completed CF groups 1–6 and their plotted references; per-seed deltas, sample SD/variance and paired below-vanilla counts, excluding group 7 |
 | `summarize_best_maca_auc.py` | Five-task vanilla versus best completed compatible MACA comparison; normalized evaluation AUC, sample variance, paired seed counts and exact permutation p-values; excludes group 7 |
 | `plot_lbf_experiment.py` | Rebuild aggregate and combined per-seed plots from a group's `comparison_sources.json` |
@@ -146,6 +147,31 @@ the command manifest and experiment plan, supports locked resume without
 retraining completed seeds, and exports aggregate/per-seed PNG/PDF and CSV
 comparisons after all MACA seeds complete. `--smoke` uses 6k-step budgets and
 does not start full training. The shell wrapper works outside the repository.
+
+The 13-configuration sweep compares splice ±V and initial-TD scores at beta
+.05/.01/.1 (experiments 1–6), then both scores at beta .075 and ramp .5/.7
+(7–10), then true-CF ±V at beta .06/.03/.01 (11–13). All use 3M policy steps
+per seed, including true CF. Unspecified ramps retain .35. Initial-TD keeps its
+exact positive formula without a sign switch; ±V uses the existing raw-return
+sign switch. Zero/partial episodes with remaining food receive shaping.
+
+```bash
+./scripts/run_15x15_score_sweep.sh --dry-run
+./scripts/run_15x15_score_sweep.sh --tmux
+./scripts/run_15x15_score_sweep.sh --resume results/lbf_15x15_score_sweep/<campaign> --tmux
+./scripts/run_15x15_score_sweep.sh --smoke --experiments 1 4 11
+```
+
+The default is **52 seeded jobs and 156M configured policy steps**, with **eight
+trainers total across all configurations**, rather than eight per configuration.
+Native reactive-CF simulator steps are additional and logged. Existing vanilla
+is reused without new baseline training. `--experiments 1 ... 13` selects a
+subset; `--max-parallel` defaults to 8. Outputs use descriptively named folders
+under `results/lbf_15x15_score_sweep/`. Resume skips completed seeds and restarts
+incomplete seeds from scratch. After the shared queue finishes, individual
+configuration and beta/ramp/true-CF group comparisons are exported as aggregate
+and per-seed PNG/PDF with source metadata and CSVs. Full specification and
+validation: [walkthrough 102](../docs/walkthrough-102.md).
 
 The six-experiment launcher uses the same four seeds and stock shared MAPPO
 parameters, environment reward normalization, level-aware MACA and maximum beta
