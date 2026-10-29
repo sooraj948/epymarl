@@ -11,6 +11,8 @@
 
 ## Results
 
+**Bold variance entries mark the lowest cross-seed AUC variance within each environment and metric, including vanilla.**
+
 Each MACA mixer includes factual agent and initial food levels. `−GAE` uses negative mean GAE with zero-return shaping; `±GAE` and `±V` switch to the positive score on positive-return trajectories and shape nonperfect episodes. Beta values are ramp maxima. Native true CF uses direct joint-trajectory teacher scores, no mixer, and three rollouts per ego. Seeds are **1587, 2398, 2875, 3370**. Historical rows are the prior level-aware beta=.1 zero-return controls, not another new group.
 
 ### Evaluation
@@ -18,14 +20,14 @@ Each MACA mixer includes factual agent and initial food levels. `−GAE` uses ne
 | Task | Group | Method | Mean AUC ± SD | Cross-seed variance | Below vanilla |
 | --- | --- | --- | ---: | ---: | ---: |
 | 10x10_3p_3f | baseline | Vanilla MAPPO | 0.7536 ± 0.0681 | 0.004631 | — |
-| 10x10_3p_3f | 3 | Splice −GAE β=.075 · Zero returns | 0.7550 ± 0.0474 | 0.002251 | 1/4 |
+| 10x10_3p_3f | 3 | Splice −GAE β=.075 · Zero returns | 0.7550 ± 0.0474 | **0.002251** | 1/4 |
 | 15x15_3p_5f | baseline | Vanilla MAPPO | 0.1585 ± 0.0552 | 0.003047 | — |
-| 15x15_3p_5f | historical | Splice −GAE β=.1 · Zero returns | 0.0995 ± 0.0248 | 0.000613 | 3/4 |
+| 15x15_3p_5f | historical | Splice −GAE β=.1 · Zero returns | 0.0995 ± 0.0248 | **0.000613** | 3/4 |
 | 15x15_3p_5f | 1 | Splice −GAE β=.075 · Zero returns | 0.2333 ± 0.1107 | 0.012259 | 1/4 |
 | 15x15_4p_3f | baseline | Vanilla MAPPO | 0.4330 ± 0.1504 | 0.022607 | — |
 | 15x15_4p_3f | historical | Splice −GAE β=.1 · Zero returns | 0.5099 ± 0.1044 | 0.010906 | 0/4 |
 | 15x15_4p_3f | 2 | Splice −GAE β=.075 · Zero returns | 0.5675 ± 0.1066 | 0.011358 | 0/4 |
-| 15x15_4p_3f | 4 | True CF −GAE β=.1 · Zero returns | 0.4213 ± 0.0495 | 0.002447 | 2/4 |
+| 15x15_4p_3f | 4 | True CF −GAE β=.1 · Zero returns | 0.4213 ± 0.0495 | **0.002447** | 2/4 |
 | 15x15_4p_3f | 5 | Splice ±GAE β=.1 · R < 1 | 0.5131 ± 0.0690 | 0.004767 | 0/4 |
 | 15x15_4p_3f | 6 | Splice ±V β=.08 · R < 1 | 0.5883 ± 0.0685 | 0.004692 | 0/4 |
 
@@ -40,14 +42,14 @@ Common observed windows (environment steps):
 | Task | Group | Method | Mean AUC ± SD | Cross-seed variance | Below vanilla |
 | --- | --- | --- | ---: | ---: | ---: |
 | 10x10_3p_3f | baseline | Vanilla MAPPO | 0.7534 ± 0.0655 | 0.004291 | — |
-| 10x10_3p_3f | 3 | Splice −GAE β=.075 · Zero returns | 0.7583 ± 0.0488 | 0.002379 | 1/4 |
+| 10x10_3p_3f | 3 | Splice −GAE β=.075 · Zero returns | 0.7583 ± 0.0488 | **0.002379** | 1/4 |
 | 15x15_3p_5f | baseline | Vanilla MAPPO | 0.1615 ± 0.0565 | 0.003188 | — |
-| 15x15_3p_5f | historical | Splice −GAE β=.1 · Zero returns | 0.1010 ± 0.0252 | 0.000636 | 3/4 |
+| 15x15_3p_5f | historical | Splice −GAE β=.1 · Zero returns | 0.1010 ± 0.0252 | **0.000636** | 3/4 |
 | 15x15_3p_5f | 1 | Splice −GAE β=.075 · Zero returns | 0.2351 ± 0.1094 | 0.011978 | 1/4 |
 | 15x15_4p_3f | baseline | Vanilla MAPPO | 0.4414 ± 0.1488 | 0.022133 | — |
 | 15x15_4p_3f | historical | Splice −GAE β=.1 · Zero returns | 0.5113 ± 0.1037 | 0.010760 | 0/4 |
 | 15x15_4p_3f | 2 | Splice −GAE β=.075 · Zero returns | 0.5676 ± 0.1061 | 0.011263 | 0/4 |
-| 15x15_4p_3f | 4 | True CF −GAE β=.1 · Zero returns | 0.4230 ± 0.0550 | 0.003029 | 2/4 |
+| 15x15_4p_3f | 4 | True CF −GAE β=.1 · Zero returns | 0.4230 ± 0.0550 | **0.003029** | 2/4 |
 | 15x15_4p_3f | 5 | Splice ±GAE β=.1 · R < 1 | 0.5124 ± 0.0676 | 0.004563 | 1/4 |
 | 15x15_4p_3f | 6 | Splice ±V β=.08 · R < 1 | 0.5912 ± 0.0672 | 0.004512 | 0/4 |
 
