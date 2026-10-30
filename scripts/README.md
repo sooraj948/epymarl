@@ -122,6 +122,25 @@ support without extrapolation. `--smoke` validates the complete pipeline with
 four 6k-step jobs; `--plot-only --suite <baseline-suite>` regenerates the plot.
 `--maca-suite <path>` selects the completed MACA source cohort explicitly.
 
+The cumulative-value launcher selects `maca.score_kind=cumulative_value_mean`:
+
+```text
+score = mean_t(V(s[t]) + sum_{k<t} r_scaled[k])
+```
+
+The prefix contains rewards already collected before the current pre-action
+state; it starts at zero and excludes the current transition reward. Rewards
+use the critic's teacher normalization, with no additional prefix discount or
+return sign switch. The launcher uses beta max .05, ramp .35, 15x15 4p3f, four
+matched seeds and 3M policy steps each. Zero/partial episodes with food left
+receive shaping. Vanilla is reused and comparisons are exported on completion.
+
+```bash
+./scripts/run_15x15_cumulative_v.sh --dry-run
+./scripts/run_15x15_cumulative_v.sh --tmux
+./scripts/run_15x15_cumulative_v.sh --resume results/lbf_cumulative_v/<campaign> --tmux
+```
+
 The initial-TD launcher selects the alternate `maca.score_kind=initial_td_mean`:
 
 ```text
