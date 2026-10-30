@@ -15,6 +15,10 @@ class ParallelRunner:
         self.args = args
         self.logger = logger
         self.batch_size = self.args.batch_size_run
+        from maca.config import has_limited_sight
+        capture_maca_board = (getattr(args, "learner", "") == "maca_ppo_learner"
+                              and getattr(args, "maca", {}).get("beta", 0) > 0
+                              and has_limited_sight(args.env_args.get("key", "")))
 
         # Make subprocesses for the envs
         self.parent_conns, self.worker_conns = zip(
@@ -37,7 +41,7 @@ class ParallelRunner:
         self.ps = [
             Process(
                 target=env_worker,
-                args=(worker_conn, CloudpickleWrapper(partial(env_fn, **env_arg))),
+                args=(worker_conn, CloudpickleWrapper(partial(env_fn, **env_arg)), capture_maca_board),
             )
             for env_arg, worker_conn in zip(env_args, self.worker_conns)
         ]
@@ -94,12 +98,16 @@ class ParallelRunner:
             parent_conn.send(("reset", None))
 
         pre_transition_data = {"state": [], "avail_actions": [], "obs": []}
+        if "maca_board" in self.scheme:
+            pre_transition_data["maca_board"] = []
         # Get the obs, state and avail_actions back
         for parent_conn in self.parent_conns:
             data = parent_conn.recv()
             pre_transition_data["state"].append(data["state"])
             pre_transition_data["avail_actions"].append(data["avail_actions"])
             pre_transition_data["obs"].append(data["obs"])
+            if "maca_board" in pre_transition_data:
+                pre_transition_data["maca_board"].append(data["maca_board"])
 
         self.batch.update(pre_transition_data, ts=0)
 
@@ -166,6 +174,8 @@ class ParallelRunner:
             post_transition_data = {"reward": [], "terminated": []}
             # Data for the next step we will insert in order to select an action
             pre_transition_data = {"state": [], "avail_actions": [], "obs": []}
+            if "maca_board" in self.scheme:
+                pre_transition_data["maca_board"] = []
 
             # Receive data back for each unterminated env
             for idx, parent_conn in enumerate(self.parent_conns):
@@ -193,6 +203,8 @@ class ParallelRunner:
                     pre_transition_data["state"].append(data["state"])
                     pre_transition_data["avail_actions"].append(data["avail_actions"])
                     pre_transition_data["obs"].append(data["obs"])
+                    if "maca_board" in pre_transition_data:
+                        pre_transition_data["maca_board"].append(data["maca_board"])
 
             # Add post_transiton data into the batch
             self.batch.update(
@@ -285,7 +297,7 @@ class ParallelRunner:
         stats.clear()
 
 
-def env_worker(remote, env_fn):
+def env_worker(remote, env_fn, capture_maca_board=False):
     # Make environment
     env = env_fn.x()
     while True:
@@ -305,6 +317,7 @@ def env_worker(remote, env_fn):
                     "state": state,
                     "avail_actions": avail_actions,
                     "obs": obs,
+                    **({"maca_board": env.get_maca_board()} if capture_maca_board else {}),
                     # Rest of the data for the current timestep
                     "reward": reward,
                     "terminated": terminated,
@@ -318,6 +331,7 @@ def env_worker(remote, env_fn):
                     "state": env.get_state(),
                     "avail_actions": env.get_avail_actions(),
                     "obs": env.get_obs(),
+                    **({"maca_board": env.get_maca_board()} if capture_maca_board else {}),
                 }
             )
         elif cmd == "close":

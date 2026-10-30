@@ -9,6 +9,14 @@ from .ppo_learner import PPOLearner
 
 
 class MACAPPOLearner(PPOLearner):
+    @staticmethod
+    def extend_scheme(args, scheme):
+        from maca.config import MACAConfig, has_limited_sight
+        # Full-sight runs retain their historical scheme and reconstruction path.
+        if args.maca["beta"] > 0 and has_limited_sight(args.env_args.get("key", "")):
+            c = MACAConfig.from_env_name(args.env_args["key"])
+            scheme["maca_board"] = {"vshape": c.grid_size ** 2 + 3 * c.n_agents}
+
     def __init__(self, mac, scheme, logger, args):
         super().__init__(mac, scheme, logger, args)
         self.reward_standardization = args.maca.get("reward_standardization", "environment")

@@ -115,6 +115,12 @@ class GymmaWrapper(MultiAgentEnv):
     def get_state(self):
         return np.concatenate(self._obs, axis=0).astype(np.float32)
 
+    def get_maca_board(self):
+        """Privileged training-only LBF data; never used as actor/critic input."""
+        base = self._env.unwrapped
+        players = [(*player.position, player.level) for player in base.players]
+        return np.concatenate((base.field.ravel(), np.asarray(players).ravel())).astype(np.float32)
+
     def get_state_size(self):
         """Returns the shape of the state"""
         if hasattr(self._env.unwrapped, "state_size"):

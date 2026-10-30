@@ -4,6 +4,17 @@ This fork augments EPyMARL MAPPO with online random-donor MACA credit. The share
 MAPPO configuration retains the stock recurrent actors, agent-conditioned shared
 centralized critic, entropy coefficient 0.001, and reward standardization.
 
+The MAPPO splice-mixer path also supports native limited-sight LBF tasks, including
+`Foraging-2s-8x8-2p-2f-coop-v3` and `Foraging-2s-10x10-3p-3f-v3`.
+MACA records a separate global board for occupancy and food/level context;
+the actor observations and concatenated-observation critic inputs retain stock
+semantics. Online critic scores use the recorded limited-sight observations.
+Full-sight runs retain their original input path and checkpoint format.
+Limited-sight native true-CF mode is not enabled by this change. Existing
+full-sight suite launchers retain their task lists; the learner accepts these
+task keys through `--config=maca_mappo --env-config=gymma`.
+See [walkthrough 105](docs/walkthrough-105.md) for validation and design details.
+
 All operational launchers and plotting utilities now live in [`scripts/`](scripts/README.md).
 For example, use `./scripts/run_shared_no_reward_norm.sh --tmux` for the shared
 recurrent 8×8 cooperative MAPPO/MACA β=0.1 ablation (1M steps, four seeds,

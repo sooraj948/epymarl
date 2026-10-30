@@ -33,6 +33,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 | `summarize_best_maca_auc.py` | Five-task vanilla versus best completed compatible MACA comparison; normalized evaluation AUC, sample variance, paired seed counts and exact permutation p-values; excludes group 7 |
 | `plot_lbf_experiment.py` | Rebuild aggregate and combined per-seed plots from a group's `comparison_sources.json` |
 | `run_vanilla_10x10_comparison.py` | Four parallel 2M-step vanilla 10×10 3p2f seeds; automatically plot against completed level-aware MACA, truncated to 2M |
+| `run_vanilla_lbf_partial.py` | Stock MAPPO on the paper's 8×8 2p2f forced-cooperation task with sight 2; four parallel seeds, 2M steps each; `--dry-run` previews commands |
 | `check_reproducibility.py` | Fresh-process exact rollout/learner comparisons |
 | `plot_return_comparison.py` | Completed single-task MAPPO/MACA mean/SD figure; `--per-seed` adds one figure containing all seed curves |
 | `plot_10x10_beta_sweep.py` | Seven-beta 10×10 comparison with vanilla |

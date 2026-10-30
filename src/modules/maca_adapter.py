@@ -1,4 +1,4 @@
-"""Online random-donor MACA credit for full-sight native LBF episodes."""
+"""Online random-donor MACA credit with separate board and critic inputs."""
 
 from collections import deque
 from contextlib import contextmanager
@@ -16,7 +16,7 @@ import numpy as np
 import torch
 
 from components.episode_buffer import EpisodeBatch
-from maca.config import MACAConfig
+from maca.config import MACAConfig, has_limited_sight
 from maca.credit_pipelines import (
     CreditPipeline, FrozenPPOScorer, TotalEpisodeBuffer, observations_from_state,
     occupancy_goal_context_dim, initial_td_mean_score, cumulative_value_mean_score,
@@ -27,6 +27,27 @@ from maca.reducers import TrajectoryReturnRegressor
 from maca.shaper import CounterfactualRewardShaper
 from maca.trajectory_logging import to_jsonable
 from maca.lbf_registration import ensure_lbf_task
+
+
+def state_from_board(board, observations, config):
+    """Decode privileged rollout data while retaining the critic's actual input."""
+    board = np.asarray(board, dtype=np.float32)
+    n_cells = config.grid_size ** 2
+    if (board.shape != (n_cells + 3 * config.n_agents,) or not np.isfinite(board).all()
+            or not np.equal(board, np.round(board)).all()):
+        raise ValueError("Invalid MACA global board data")
+    grid = board[:n_cells].reshape(config.grid_size, config.grid_size).astype(np.int32)
+    players = board[n_cells:].reshape(config.n_agents, 3).astype(int)
+    if ((grid < 0).any() or np.count_nonzero(grid) > config.n_food
+            or (players[:, :2] < 0).any() or (players[:, :2] >= config.grid_size).any()
+            or (players[:, 2] <= 0).any()):
+        raise ValueError("Invalid MACA global board entities")
+    obs = np.asarray(observations, dtype=np.float32)
+    if obs.shape != (config.n_agents, config.obs_dim_flat) or not np.isfinite(obs).all():
+        raise ValueError("Invalid MACA recorded critic observations")
+    return {"food_grid": grid, "players": [
+        {"position": [int(y), int(x)], "level": int(level)} for y, x, level in players
+    ], "critic_obs": obs.copy()}
 
 
 def state_from_observations(observations, config):
@@ -101,8 +122,11 @@ class EPyMARLScorer(FrozenPPOScorer):
         return value
 
     def values(self, states):
+        if has_limited_sight(self.config.env_name) and any("critic_obs" not in state for state in states):
+            raise ValueError("Limited-sight critic scoring requires recorded observations")
         observations = np.asarray([
-            observations_from_state(state, self.config) for state in states
+            state["critic_obs"] if "critic_obs" in state else observations_from_state(state, self.config)
+            for state in states
         ], dtype=np.float32)
         device = next(iter(self.critic.parameters())).device
         values_batch = EpisodeBatch(
@@ -154,10 +178,13 @@ class MACAAdapter:
         if set(args.env_args) - allowed_env:
             raise ValueError("Additional environment constructor settings are not supported by the MACA donor bank")
         key = args.env_args["key"]
-        match = re.fullmatch(r"(?:lbforaging:)?Foraging-(\d+)x(\d+)-(\d+)p-(\d+)f(?:-coop)?-v3", key)
+        match = re.fullmatch(r"(?:lbforaging:)?Foraging-(?:\d+s-)?(\d+)x(\d+)-(\d+)p-(\d+)f(?:-coop)?-v3", key)
         if match is None or match[1] != match[2]:
-            raise ValueError("MACA currently requires a square full-sight native Foraging v3 task")
+            raise ValueError("MACA requires a square native Foraging v3 task")
         self.config = c = MACAConfig.from_env_name(key)
+        self.limited_sight = has_limited_sight(key)
+        if self.limited_sight and "maca_board" not in scheme:
+            raise ValueError("Limited-sight MACA requires training-only maca_board rollout data")
         c.seed, c.gamma = args.seed, args.gamma
         c.max_ep_len = int(args.env_args["time_limit"])
         c.n_agents, c.action_dim, c.batch_size = args.n_agents, args.n_actions, args.batch_size
@@ -178,6 +205,8 @@ class MACAAdapter:
             raise ValueError("Choose shape_nonperfect or shape_wins, not both")
         if c.counterfactual_mode not in {"splice", "true"}:
             raise ValueError("counterfactual_mode must be splice or true")
+        if self.limited_sight and c.counterfactual_mode != "splice":
+            raise ValueError("Limited-sight MACA currently supports splice-mixer mode only")
         if c.score_kind not in {"negative_mean_gae", "mean_value", "initial_td_mean", "cumulative_value_mean"}:
             raise ValueError("score_kind must be negative_mean_gae, mean_value, initial_td_mean or cumulative_value_mean")
         if not isinstance(c.return_sign_switch, bool):
@@ -222,10 +251,11 @@ class MACAAdapter:
             ensure_lbf_task(key)
             env = gym.make(key)
             try:
-                if env.unwrapped.sight < c.grid_size:
-                    raise ValueError("MACA requires full-sight LBF")
                 obs, _ = env.reset(seed=c.seed)
-                state_from_observations(obs, c)
+                if not self.limited_sight:
+                    if env.unwrapped.sight < c.grid_size:
+                        raise ValueError("Unspecified limited-sight LBF task")
+                    state_from_observations(obs, c)
             finally:
                 env.close()
             encoder = StateActionOccupancyEncoder(c.grid_size, c.action_dim)
@@ -279,6 +309,8 @@ class MACAAdapter:
 
     def _manifest_details(self, args):
         return {
+            "board_source": "privileged_rollout_channel" if self.limited_sight else "full_sight_observations",
+            "critic_input_source": "recorded_observations" if self.limited_sight else "reconstructed_full_sight_observations",
             "variant": ("online_native_true_cf" if self.config.counterfactual_mode == "true"
                         else "online_random_donor_splice"), "policy_advantages": "epymarl_nstep",
             "signature_schema": ("occupancy_food_coordinates_levels_v2" if self.pipeline.mixer
@@ -340,8 +372,15 @@ class MACAAdapter:
                 actions = batch["actions"][b, :length, :, 0].detach().cpu().numpy()
                 if (actions < 0).any() or (actions >= c.action_dim).any():
                     raise ValueError("Invalid requested LBF action")
-                states = [state_from_observations(o, c) for o in obs]
-                trajectories = [[(obs[t, i].copy(), int(actions[t, i])) for t in range(length)]
+                if self.limited_sight:
+                    boards = batch["maca_board"][b, :count].detach().cpu().numpy()
+                    states = [state_from_board(board, o, c) for board, o in zip(boards, obs)]
+                    # Only MACA's occupancy representation gets global coordinates.
+                    occupancy_obs = np.asarray([observations_from_state(state, c) for state in states])
+                else:
+                    states = [state_from_observations(o, c) for o in obs]
+                    occupancy_obs = obs
+                trajectories = [[(occupancy_obs[t, i].copy(), int(actions[t, i])) for t in range(length)]
                                 for i in range(c.n_agents)]
                 rewards = batch["reward"][b, :length, 0].detach().cpu().numpy()
                 if not np.isfinite(rewards).all():

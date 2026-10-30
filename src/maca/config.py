@@ -1,4 +1,9 @@
 from dataclasses import dataclass
+import re
+
+
+def has_limited_sight(env_name):
+    return re.search(r"Foraging-\d+s-", env_name) is not None
 
 @dataclass
 class MACAConfig:
@@ -127,7 +132,8 @@ class MACAConfig:
 
     @classmethod
     def from_env_name(cls, env_name: str):
-        parts = env_name.split('-')
+        # Sight prefixes change observations, not the global board dimensions.
+        parts = re.sub(r"Foraging-\d+s-", "Foraging-", env_name).split('-')
         grid_size = int(parts[1].split('x')[0])
         n_agents = int(parts[2].replace('p', ''))
         n_food = int(parts[3].replace('f', ''))
