@@ -19,7 +19,7 @@ from components.episode_buffer import EpisodeBatch
 from maca.config import MACAConfig
 from maca.credit_pipelines import (
     CreditPipeline, FrozenPPOScorer, TotalEpisodeBuffer, observations_from_state,
-    occupancy_goal_context_dim, initial_td_mean_score,
+    occupancy_goal_context_dim, initial_td_mean_score, cumulative_value_mean_score,
 )
 from maca.density import PassthroughDensityEstimator
 from maca.encoders import StateActionOccupancyEncoder
@@ -81,11 +81,14 @@ class EPyMARLScorer(FrozenPPOScorer):
 
     def trajectory_score(self, states, team_rewards):
         """Score in critic units; optional sign decisions use raw returns."""
-        if self.config.score_kind == "initial_td_mean":
+        if self.config.score_kind in {"initial_td_mean", "cumulative_value_mean"}:
             if team_rewards is None:
-                raise ValueError("Initial TD mean requires the environment reward sequence")
+                raise ValueError("Value/reward scoring requires the environment reward sequence")
             rewards = (np.asarray(team_rewards, dtype=np.float64) - self.reward_mean) / self.reward_std
-            value = initial_td_mean_score(self.values(states), rewards, self.config.gamma)
+            values = self.values(states)
+            value = (cumulative_value_mean_score(values, rewards)
+                     if self.config.score_kind == "cumulative_value_mean"
+                     else initial_td_mean_score(values, rewards, self.config.gamma))
             return -value if self.config.return_sign_switch and float(np.sum(team_rewards)) <= 0 else value
         if self.config.score_kind == "mean_value":
             value = float(np.mean(self.values(states)))
@@ -175,8 +178,8 @@ class MACAAdapter:
             raise ValueError("Choose shape_nonperfect or shape_wins, not both")
         if c.counterfactual_mode not in {"splice", "true"}:
             raise ValueError("counterfactual_mode must be splice or true")
-        if c.score_kind not in {"negative_mean_gae", "mean_value", "initial_td_mean"}:
-            raise ValueError("score_kind must be negative_mean_gae, mean_value or initial_td_mean")
+        if c.score_kind not in {"negative_mean_gae", "mean_value", "initial_td_mean", "cumulative_value_mean"}:
+            raise ValueError("score_kind must be negative_mean_gae, mean_value, initial_td_mean or cumulative_value_mean")
         if not isinstance(c.return_sign_switch, bool):
             raise ValueError("return_sign_switch must be a boolean")
         if c.return_sign_switch and not c.shape_nonperfect:
@@ -293,6 +296,11 @@ class MACAAdapter:
                 "teacher_terminal_value": 0.0,
                 "teacher_boundary": "native terminal or configured finite episode horizon"}
                if self.config.score_kind == "initial_td_mean" else {}),
+            **({"teacher_score_formula": "mean_t(V(s[t]) + sum_{k<t} r_scaled[k])",
+                "teacher_reward_prefix": "strictly before current pre-action state; zero at s0",
+                "teacher_terminal_state": "excluded from pre-action average",
+                "teacher_discount": "none in cumulative prefix"}
+               if self.config.score_kind == "cumulative_value_mean" else {}),
             "sign_condition": "each_scored_trajectory_raw_return",
             "true_cf": ({"rollouts_per_agent": 3, "ego_policy": "uniform_all_six_actions",
                          "teammates": "reactive_current_stochastic_policy", "mixer": False,

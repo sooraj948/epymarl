@@ -119,6 +119,23 @@ def average_pbrs_score(states, config):
     ]))
 
 
+def cumulative_value_mean_score(values, team_rewards):
+    """Mean pre-action V plus rewards already collected before each state.
+
+    Rewards must be in critic units. Exclude the current transition reward,
+    which is still future at its pre-action state. No discount or sign switch
+    is part of this score, and the initial state's prefix is zero.
+    """
+    values = np.asarray(values, dtype=np.float64)
+    rewards = np.asarray(team_rewards, dtype=np.float64)
+    if values.ndim != 1 or rewards.shape != values.shape or not len(values):
+        raise ValueError("Cumulative value mean needs one value and reward per pre-action state")
+    if not np.isfinite(values).all() or not np.isfinite(rewards).all():
+        raise ValueError("Cumulative value mean needs finite values and rewards")
+    collected = np.r_[0., np.cumsum(rewards[:-1])]
+    return float(np.mean(values + collected))
+
+
 def initial_td_mean_score(values, team_rewards, gamma, final_value=0.0):
     """Average the initial value and each one-step return target.
 

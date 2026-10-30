@@ -185,7 +185,7 @@ def test_beta_zero_matches_baseline_parameters_and_updates(tmp_path, shared, nor
 
 
 @pytest.mark.parametrize("shared", [False, True])
-@pytest.mark.parametrize("score_kind", ["negative_mean_gae", "initial_td_mean"])
+@pytest.mark.parametrize("score_kind", ["negative_mean_gae", "initial_td_mean", "cumulative_value_mean"])
 def test_real_credit_update_and_checkpoint_roundtrip(tmp_path, monkeypatch, shared, score_kind):
     args = arguments(tmp_path, shared=shared)
     args.maca["score_kind"] = score_kind
@@ -244,6 +244,10 @@ def test_real_credit_update_and_checkpoint_roundtrip(tmp_path, monkeypatch, shar
     if score_kind == "initial_td_mean":
         assert manifest["teacher_score"] == score_kind
         assert manifest["teacher_terminal_value"] == 0.
+        assert all(row["score_type"] == score_kind for row in rows)
+    if score_kind == "cumulative_value_mean":
+        assert manifest["teacher_score"] == score_kind
+        assert "sum_{k<t}" in manifest["teacher_score_formula"]
         assert all(row["score_type"] == score_kind for row in rows)
     legacy = model.adapter.state_dict()
     legacy["config"].pop("occupancy_level_input")

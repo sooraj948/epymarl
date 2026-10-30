@@ -27,7 +27,7 @@ class MACAConfig:
     beta: float = 1.0  # intrinsic reward weight
     shape_nonperfect: bool = False  # Shape R < 1 with food remaining; exclude perfect wins
     counterfactual_mode: str = "splice"  # splice regression or direct native true CF
-    score_kind: str = "negative_mean_gae"  # or mean_value, initial_td_mean
+    score_kind: str = "negative_mean_gae"  # or mean_value, initial_td_mean, cumulative_value_mean
     return_sign_switch: bool = False  # Negative score at R=0, positive score at R>0
     beta_mode: str = "dynamic" # options: dynamic, fixed, normalized_adv, critic_confidence
     beta_saturation_c: float = 1.0 # saturation constant c for critic_confidence gating

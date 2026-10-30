@@ -86,7 +86,7 @@ def test_true_cf_reconstructs_board_runs_full_horizon_and_leaves_policy_untouche
     assert any(s['players'] != seen[0][1]['players'] for group in seen for s in group[1:])
 
 
-@pytest.mark.parametrize('kind,switch', [('negative_mean_gae',False),('negative_mean_gae',True),('mean_value',True),('initial_td_mean',False)])
+@pytest.mark.parametrize('kind,switch', [('negative_mean_gae',False),('negative_mean_gae',True),('mean_value',True),('initial_td_mean',False),('cumulative_value_mean',False)])
 def test_true_cf_train_checkpoint_and_rng_roundtrip(tmp_path,kind,switch):
     args=arguments(tmp_path,shared=True,token='true')
     args.maca.update(counterfactual_mode='true',score_kind=kind,return_sign_switch=switch,
