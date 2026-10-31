@@ -239,3 +239,44 @@ means use only shared observed support. Campaign and per-group status files
 distinguish training/plotting completion. Resume retries unfinished jobs from
 scratch and does not restore simulator state; an active campaign lock prevents
 duplicate launchers for the same output.
+
+### Four-environment beta/ramp sweep
+
+```bash
+./scripts/run_large_lbf_sweep.sh --dry-run
+./scripts/run_large_lbf_sweep.sh --tmux
+./scripts/run_large_lbf_sweep.sh --resume results/large_lbf_sweep/<campaign> --tmux
+```
+
+`run_large_lbf_sweep.py` schedules **92 new runs / 364M policy steps** in one
+shared pool of **eight trainers**, using seeds **1587, 2398, 2875, 3370**:
+
+| Environment | Steps/run | New methods | New runs |
+| --- | ---: | --- | ---: |
+| 10x10 3p3f, sight 2 | 3M | Vanilla + MACA ±V and cumulative reward + mean V, β=.08, ramp=.35 | 12 |
+| 15x15 4p3f | 3M | Six cumulative reward + mean V configurations; reuse vanilla | 24 |
+| 15x15 3p5f | 4M | Same six configurations; reuse vanilla | 24 |
+| 20x20 4p3f | 5M | Vanilla + same six configurations + ±V β=.06, ramp=.35 | 32 |
+
+A reproducible random draw (`20261030`) selects six distinct `(beta, ramp)` pairs
+from the requested 8×4 grid: `(.065,.7), (.1,.2), (.03,.7), (.3,.35),
+(.065,.2), (.008,.2)`. These pairs are shared across the three larger tasks and
+saved in `random_pairs.json`. MACA uses the existing splice mixer, level inputs,
+nonperfect episode shaping and environment reward normalization. The 20x20 task
+is registered locally using native LBF rules, with board size and sight set to 20.
+
+`experiment_plan.json` pins both historical 15x15 vanilla cohorts and all commands.
+Preflight checks native task dimensions/rules and baseline policy/normalization.
+`--resume` skips completed seeds and restarts incomplete runs from scratch;
+there is no simulator-state checkpoint resume. An exclusive campaign lock guards
+against concurrent launchers. `--smoke` uses 6k steps, all four seeds and shorter
+logging/evaluation intervals; it still runs the entire configuration matrix.
+
+After training, every environment exports aggregate and per-seed training and
+evaluation PNG/PDF figures and CSVs, both across its whole sweep and separately
+for each MACA-versus-vanilla pair. The last analysis step writes
+`auc_comparisons.txt`, `auc_summary.csv` and `auc_per_seed.csv` at the campaign
+root. AUC uses exact integration of the unsmoothed piecewise-linear logged
+curves on a shared observed window within each task/metric, capped at its budget,
+without extrapolation. The report includes sample SD, paired differences versus
+vanilla and every seed's AUC. See [walkthrough 106](../docs/walkthrough-106.md).
