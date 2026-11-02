@@ -11,7 +11,7 @@ from .trajectory_logging import capture_lbf_state
 
 @torch.no_grad()
 def true_counterfactual_scores(config, initial_state, mac, rng, scorer, samples=3):
-    """Score three independent full joint trajectories per replaced agent.
+    """Score `samples` independent full joint trajectories per replaced agent.
 
     Actor hidden state is local to each rollout. The training controller's hidden
     tensor and its autograd graph are never touched. All sampling uses the

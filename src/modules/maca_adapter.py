@@ -146,7 +146,7 @@ class MACAAdapter:
         "beta", "beta_threshold", "beta_ramp", "fit_freq", "mixer_epochs",
         "mixer_batch_size", "n_samples", "buffer_capacity", "warmup_episodes",
         "shape_wins", "shape_nonperfect", "ppo_gae_lambda", "reward_standardization",
-        "counterfactual_mode", "score_kind", "return_sign_switch",
+        "counterfactual_mode", "score_kind", "return_sign_switch", "true_cf_samples",
     }
 
     def _validate_algorithm(self, args):
@@ -217,7 +217,8 @@ class MACAAdapter:
                                                 or args.action_selector != "soft_policies"):
             raise ValueError("True CF requires a shared basic_mac with soft_policies")
         self.policy_mac = policy_mac
-        for name in ("fit_freq", "mixer_epochs", "mixer_batch_size", "n_samples", "buffer_capacity"):
+        for name in ("fit_freq", "mixer_epochs", "mixer_batch_size", "n_samples", "buffer_capacity",
+                     "true_cf_samples"):
             value = getattr(c, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ValueError(f"MACA {name} must be a positive integer")
@@ -334,7 +335,7 @@ class MACAAdapter:
                 "teacher_discount": "none in cumulative prefix"}
                if self.config.score_kind == "cumulative_value_mean" else {}),
             "sign_condition": "each_scored_trajectory_raw_return",
-            "true_cf": ({"rollouts_per_agent": 3, "ego_policy": "uniform_all_six_actions",
+            "true_cf": ({"rollouts_per_agent": self.config.true_cf_samples, "ego_policy": "uniform_all_six_actions",
                          "teammates": "reactive_current_stochastic_policy", "mixer": False,
                          "horizon": "native_terminal_or_configured_limit", "initial_board": "factual"}
                         if self.config.counterfactual_mode == "true" else None),
@@ -447,7 +448,7 @@ class MACAAdapter:
         expected = {k: v for k, v in vars(self.config).items() if k != "random_donor_bank"}
         recorded = {"occupancy_level_input": False, "shape_nonperfect": False,
                     "counterfactual_mode": "splice", "score_kind": "negative_mean_gae",
-                    "return_sign_switch": False, **state["config"]}
+                    "return_sign_switch": False, "true_cf_samples": 3, **state["config"]}
         if (state["version"] != 1 or recorded != expected
                 or state.get("standardise_rewards", False) != self.standardise_rewards
                 or state.get("reward_standardization", "environment") != self.reward_standardization):

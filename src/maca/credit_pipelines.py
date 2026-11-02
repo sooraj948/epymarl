@@ -636,8 +636,10 @@ class CreditPipeline:
                                    "native_reset_rollout" if self.reset_oracle_mixer_cf else
                                    "uniform_random_bank" if self.random_bank is not None else
                                    "random_reset_rollout" if self.pipeline == 3 else "loss_buffer"),
-                  "requested_samples": ORACLE_ROLLOUTS if self.pipeline == 3 or self.reset_oracle_mixer_cf or self.action_replay_mixer_cf
-                                       else c.n_samples, "actual_samples": 0,
+                  "requested_samples": (getattr(c, "true_cf_samples", ORACLE_ROLLOUTS)
+                                        if self.pipeline == 3 and getattr(c, "counterfactual_mode", "splice") == "true"
+                                        else ORACLE_ROLLOUTS if self.pipeline == 3 or self.reset_oracle_mixer_cf
+                                        or self.action_replay_mixer_cf else c.n_samples), "actual_samples": 0,
                   "prediction_before_fit": prediction_before_fit,
                   "buffered_episodes": len(wins) + len(losses),
                   "buffered_wins": len(wins), "buffered_losses": len(losses),
@@ -787,7 +789,7 @@ class CreditPipeline:
             samples, cf_returns, simulator_steps = true_counterfactual_scores(
                 c, states[0], agents, self.oracle_rng,
                 lambda rollout_states, rewards: self.target(rollout_states, None, rewards),
-                samples=ORACLE_ROLLOUTS)
+                samples=getattr(c, "true_cf_samples", ORACLE_ROLLOUTS))
             means = np.mean(samples, axis=1)
             raw = factual - means
             rewards = self._normalize(raw)
