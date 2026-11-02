@@ -33,6 +33,22 @@ cd /scratch/cluster/sooraj/epymarl-maca/scripts
 ../../.TPCA/bin/python build_cf_sample_explorer.py --output ../results/mixer_cf_visualization/<run>
 ```
 
+## Explorer score: cumulative value mean
+
+The explorer reports one score: `mean_t[V(s_t) + sum_{k<t} r~_k]` (`cumulative_value_mean_score`, walkthroughs 100/104), with r~ the reward standardized by the checkpoint's saved moments. It has no discount or sign switch, and the current transition's reward is excluded. The negative-GAE mixer and teacher are no longer shown there; the static report and CSVs keep them.
+
+- **Direct score:** the frozen critic on factual and native-CF episodes. Rewards are rebuilt from food removal and checked against the archived rewards (≤1e-15). Factual scores match walkthrough 100's `teacher_factual` (≤1e-15).
+- **Mixer score:** the three walkthrough-100 full-buffer regressors fitted to this target. A splice has no states or rewards, so the mixer is its only score. Each splice and native signature is scored individually. The page shows fit 0, 1, 2 or the mean of the three fits' per-sample scores (default). Factual/splice predictions reproduce the saved `*_predictions_seed*.npy` (≤5e-7). Per-scenario splice credits reproduce the walkthrough-100 table (≤5e-5, rounding). Regressor file hashes are checked again after scoring.
+
+Credit = factual − mean of 16 per-sample scores. Means over the five layouts per scenario, correlated with Return Δ across the 12 scenario × agent rows of each task:
+
+| Task | Splice (mixer) | Native (mixer) | Native (direct critic) |
+| --- | ---: | ---: | ---: |
+| 8×8 3p2f | −.20 | −.67 | .68 |
+| 10×10 3p3f | −.55 | .92 | .99 |
+
+With this score, direct native credit tracks the realized outcome. On 10×10 the same mixer also tracks it for native inputs (bridge A1: native +1.59, direct +2.83, Return Δ +.61), while the splice credit for that agent is −.17. On 8×8 the fitted mixer does not track native inputs either (pair collectors −.33/−.30 against Return Δ +.38/+.41). Descriptive only.
+
 ## Artifacts and validation
 
 Output: [mixer CF visualization](../results/mixer_cf_visualization/lbf2tasks__mixer-cf-occupancy-visualization__reward-norm__1902154-3805140__2seeds__20261102T174605Z_y6_96m4b/index.html).

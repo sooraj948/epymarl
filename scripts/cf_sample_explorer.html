@@ -91,7 +91,7 @@ tr.cur td{background:var(--sel-soft)}
 <div class="wrap">
   <header>
     <h1>Splice–Native Sample Explorer</h1>
-    <p>The saved MACA mixer scores each of the 16 splices and each of the 16 native counterfactuals <b>separately</b>. Credit for an agent is the factual score minus the mean of those 16 scores. This page shows one splice and one native rollout at a time, exactly as the mixer receives them. Every score shown was rebuilt from the archived episodes and checkpoints and matches the archive (<span id="nchecks"></span> checks).</p>
+    <p>Score = <b>mean over steps of (V(s<sub>t</sub>) + rewards already collected before t)</b>, with rewards standardized by the checkpoint's saved moments, so higher means more food progress. The direct score applies the frozen critic to a real episode. The mixer score comes from regressors fitted to exactly this target (walkthrough 100), and is the only way to score a splice, which has no states or rewards. Each of the 16 splices and 16 native counterfactuals is scored <b>separately</b>. Credit = factual score − mean of those 16 scores. Rebuilt and checked against the archives (<span id="nchecks"></span> checks).</p>
   </header>
 
   <div class="bar" role="toolbar" aria-label="Selection">
@@ -100,6 +100,7 @@ tr.cur td{background:var(--sel-soft)}
     <div class="group"><span class="label">Board</span><div class="seg" id="layout"></div></div>
     <div class="group"><span class="label">Replaced agent</span><div class="seg" id="ego"></div></div>
     <div class="group"><span class="label">Donor</span><div class="step"><button type="button" id="dprev" aria-label="Previous donor">‹</button><input type="range" id="donor" min="0" max="15" aria-label="Donor index"><output id="dout"></output><button type="button" id="dnext" aria-label="Next donor">›</button></div></div>
+    <div class="group"><span class="label">Mixer fit</span><div class="seg" id="fit"></div></div>
     <div class="group"><span class="label">Native sample</span><div class="step"><button type="button" id="nprev" aria-label="Previous native sample">‹</button><input type="range" id="native" min="0" max="15" aria-label="Native sample index"><output id="nout"></output><button type="button" id="nnext" aria-label="Next native sample">›</button></div></div>
   </div>
 
@@ -122,15 +123,15 @@ tr.cur td{background:var(--sel-soft)}
 
   <div class="two">
     <section class="card">
-      <h2>Scores: each dot is one mixer call</h2>
-      <p class="muted">Every splice and every native rollout is scored on its own. The highlighted dots are the two samples above. The bars are the means that define credit: credit = factual − mean.</p>
+      <h2>Mixer scores: each dot is one sample</h2>
+      <p class="muted">Cumulative-value mixer score of every splice and every native rollout, scored one at a time. The highlighted dots are the two samples above. The bars are the means that define credit: credit = factual − mean. With "mean of 3 fits", each dot averages the three regressors' scores for that one sample.</p>
       <div id="strip"></div>
       <div class="tablewrap" id="credits"></div>
     </section>
     <section class="card">
       <h2>What this scenario should look like</h2>
       <p class="ideal" id="ideal"></p>
-      <p class="muted">Ideal credit (A0, A1, A2) for a score that measures collected food, from walkthrough 93. The teacher (negative mean GAE) is inverted relative to return when food is collected, so compare signs with Return Δ.</p>
+      <p class="muted">Ideal credit (A0, A1, A2) for a score that measures collected food, from walkthrough 93. This score rises with collected food, so a well-behaved credit should share the sign of Return Δ.</p>
       <h3>Context block the mixer reads</h3>
       <p class="muted">Food positions are scaled by grid − 1; −1 means the slot is empty (eaten). A splice copies the factual context exactly, including the factual end-of-episode food. Highlighted cells differ from factual.</p>
       <div class="tablewrap" id="ctx"></div>
@@ -154,7 +155,8 @@ tr.cur td{background:var(--sel-soft)}
 <script>
 const DATA = __DATA__;
 const A = DATA.actions;
-const st = {s:0, p:0, l:0, e:0, d:0, n:0};
+const st = {s:0, p:0, l:0, e:0, d:0, n:0, fit:DATA.fits};
+const mx = v => st.fit === DATA.fits ? v.reduce((a, b) => a + b, 0) / v.length : v[st.fit];
 const $ = id => document.getElementById(id);
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const fmt = (v, d=3) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d);
@@ -262,7 +264,7 @@ function column(el, title, score, note, trajs, collect, c){
 }
 
 function strip(c){
-  const sp = c.splice[st.e], nv = c.native[st.e].map(x => x.mixer), f = c.fact.mixer;
+  const sp = c.splice[st.e].map(mx), nv = c.native[st.e].map(x => mx(x.mixer)), f = mx(c.fact.mixer);
   const all = sp.concat(nv, [f]); let lo = Math.min(...all), hi = Math.max(...all);
   const pad = (hi - lo) * .08 || .1; lo -= pad; hi += pad;
   const W = 560, H = 150, L = 92, R = 14, X = v => L + (v - lo) / (hi - lo) * (W - L - R);
@@ -280,12 +282,12 @@ function strip(c){
     <text x="4" y="100">Native A${st.e}</text>${row(nv, 96, st.n, css("--a2"), "native sample")}
   </svg>`;
   const rows = [0,1,2].map(e => {
-    const s = c.fact.mixer - mean(c.splice[e]), n = c.fact.mixer - mean(c.native[e].map(x => x.mixer)),
+    const s = mx(c.fact.mixer) - mean(c.splice[e].map(mx)), n = mx(c.fact.mixer) - mean(c.native[e].map(x => mx(x.mixer))),
           t = c.fact.teacher - mean(c.native[e].map(x => x.teacher)), r = c.ret - mean(c.native[e].map(x => x.ret));
     return `<tr class="${e === st.e ? "cur" : ""}"><td>A${e}</td><td class="${sgn(s)}">${fmt(s)}</td><td class="${sgn(n)}">${fmt(n)}</td><td class="${sgn(t)}">${fmt(t)}</td><td class="${sgn(r)}">${fmt(r)}</td></tr>`;
   }).join("");
-  $("credits").innerHTML = `<table><tr><th>Agent</th><th>Splice credit</th><th>Native mixer credit</th><th>Teacher credit</th><th>Return Δ</th></tr>${rows}</table>
-    <p class="muted" style="margin-top:6px">Credits use this task's mixer units; Return Δ = factual return − mean native return. These are means over all 16 samples, not the two selected ones.</p>`;
+  $("credits").innerHTML = `<table><tr><th>Agent</th><th>Splice (mixer)</th><th>Native (mixer)</th><th>Native (direct critic)</th><th>Return Δ</th></tr>${rows}</table>
+    <p class="muted" style="margin-top:6px">Credit = factual score − mean of the 16 per-sample scores, in this task's standardized critic units. Direct-critic credit uses real episodes only, so splices have none. Return Δ = factual return − mean native return. Uses all 16 samples, not only the two selected.</p>`;
 }
 
 function context(c){
@@ -352,29 +354,31 @@ function render(){
   seg($("pattern"), s.patterns.map(p => s.cases.find(c => c.pattern === p).label), "p", () => { st.l = 0; });
   seg($("layout"), cases().map(c => `seed ${c.seed}`), "l");
   seg($("ego"), ["A0", "A1", "A2"], "e");
+  seg($("fit"), [...Array(DATA.fits).keys()].map(i => `fit ${i}`).concat(["mean of 3"]), "fit");
   $("donor").value = st.d; $("dout").textContent = st.d; $("native").value = st.n; $("nout").textContent = st.n;
   const c = C(), e = st.e, nat = c.native[e][st.n], donor = s.donors[st.d][e];
   $("title").textContent = `${c.label} · seed ${c.seed} · factual return ${c.ret.toFixed(3)} · replaced A${e}`;
-  column($("colF"), "Factual", `mixer ${c.fact.mixer.toFixed(4)}`,
+  column($("colF"), "Factual", `mixer ${mx(c.fact.mixer).toFixed(4)} · direct ${c.fact.teacher.toFixed(4)}`,
     "The scripted episode. Its occupancy and context are the factual mixer input.", trajFactual(c), c.fact.collect, c);
-  column($("colS"), `Splice · donor ${st.d}`, `mixer ${c.splice[e][st.d].toFixed(4)}`,
+  column($("colS"), `Splice · donor ${st.d}`, `mixer ${mx(c.splice[e][st.d]).toFixed(4)}`,
     `A${e}'s block is donor ${st.d}'s A${e} occupancy (${Math.min(donor.cell.length, c.fact.cell.length)} steps, its own start and clock). Partners and the food context are factual, so the food markers show the factual outcome.`,
     trajSplice(c, e, st.d), c.fact.collect, c);
-  column($("colN"), `Native CF · sample ${st.n}`, `mixer ${nat.mixer.toFixed(4)} · return ${nat.ret.toFixed(3)}`,
-    `A${e} acts uniformly at random from its real start; teammates replay their recorded requested actions through native dynamics. Teacher score ${nat.teacher.toFixed(4)}.`,
+  column($("colN"), `Native CF · sample ${st.n}`, `mixer ${mx(nat.mixer).toFixed(4)} · direct ${nat.teacher.toFixed(4)} · return ${nat.ret.toFixed(3)}`,
+    `A${e} acts uniformly at random from its real start; teammates replay their recorded requested actions through native dynamics.`,
     trajNative(c, e, st.n), nat.collect, c);
   strip(c); context(c); timeline(c); actionMaps(c);
   $("ideal").textContent = c.ideal;
   $("alegend").innerHTML = A.map((a, i) => `<span><span class="sw" style="background:var(--a${i})"></span>${a}</span>`).join("");
-  try { history.replaceState(null, "", `#${s.id}/${c.pattern}/${st.l}/${e}/${st.d}/${st.n}`); } catch (_) {}
+  try { history.replaceState(null, "", `#${s.id}/${c.pattern}/${st.l}/${e}/${st.d}/${st.n}/${st.fit}`); } catch (_) {}
 }
 
 function fromHash(){
-  const [s, p, l, e, d, n] = (location.hash || "").slice(1).split("/");
+  const [s, p, l, e, d, n, fit] = (location.hash || "").slice(1).split("/");
   const si = DATA.settings.findIndex(x => x.id === s); if (si < 0) return;
   st.s = si; const pi = DATA.settings[si].patterns.indexOf(p); if (pi >= 0) st.p = pi;
   const num = (v, max) => { const x = parseInt(v, 10); return Number.isInteger(x) && x >= 0 && x <= max ? x : 0; };
   st.l = num(l, cases().length - 1); st.e = num(e, 2); st.d = num(d, 15); st.n = num(n, 15);
+  if (fit !== undefined) st.fit = num(fit, DATA.fits);
 }
 $("donor").addEventListener("input", ev => { st.d = +ev.target.value; render(); });
 $("native").addEventListener("input", ev => { st.n = +ev.target.value; render(); });
