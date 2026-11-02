@@ -22,6 +22,17 @@ Over the eight primary families and main+other layouts, context excluded:
 - The same saved mixer gives very different credit for the two inputs. Native-CF mixer credit tracks the native negative-GAE teacher credit: the correlation across main+other layouts × egos is .76 for 8×8 and .69 for 10×10. Splice credit does not (−.53 and −.29). In the collector families, native mixer credit is negative, like the teacher (for example, bridge A1 is −1.31 against a teacher value of −1.98), while splice credit is positive (+.15). The splice/teacher disagreement documented in walkthrough 93 is therefore associated with the splice inputs (off-path donor occupancy plus retained factual terminal food), not with the mixer's response to physically realized CFs. This is descriptive, not a causal test; the mechanism analysis is the follow-up.
 - Native CF samples are multimodal: rare rescue samples (for example 3/16 in essential-A2-missing) score about 1.3 units lower. Means hide this, so the timing pages show per-sample scores.
 
+## Per-sample explorer (correction)
+
+The mixer never receives an averaged occupancy. Production scores each of the 16 splice signatures and each of the 16 native signatures separately, then averages the **scores** (`probe_frozen_scenarios.py:418`). The ensemble-mean maps in the static atlases, differences and action maps are display summaries of an input that does not exist. Read them only as a description of spread, never as "what the mixer saw".
+
+`scripts/build_cf_sample_explorer.py` writes `explorer.html` into the output folder. It shows one donor splice (donor 0–15) and one native rollout (sample 0–15) at a time, for any of the five boards, scenario and replaced agent. Each view has per-agent visitation with the time-ordered path, LOAD and collection markers, every per-sample mixer score with the selected samples highlighted, the context block, requested-action timelines and the replaced agent's action-split input. Data are rebuilt through the same `Setting` reconstruction (70/70 case checks). In-page credits recomputed from the per-sample scores match `scores.csv` within 1e-4 (rounding of embedded values).
+
+```bash
+cd /scratch/cluster/sooraj/epymarl-maca/scripts
+../../.TPCA/bin/python build_cf_sample_explorer.py --output ../results/mixer_cf_visualization/<run>
+```
+
 ## Artifacts and validation
 
 Output: [mixer CF visualization](../results/mixer_cf_visualization/lbf2tasks__mixer-cf-occupancy-visualization__reward-norm__1902154-3805140__2seeds__20261102T174605Z_y6_96m4b/index.html).

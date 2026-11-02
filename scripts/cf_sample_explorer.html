@@ -1,0 +1,389 @@
+<title>Splice–Native Sample Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: instrument panel. Control bar, then three mixer-input columns (factual / one splice / one native CF), then scores, timelines and context. */
+:root{
+  --bg:#f4f5f7; --panel:#ffffff; --ink:#14181f; --ink-2:#4a5262; --line:#dde1e8; --cellline:#eceef2;
+  --accent:#d43d3c; --sel:#1c5cab; --sel-soft:#e3edfb; --heat:28,92,171; --path:#14181f;
+  --pos:#b8322f; --neg:#1c5cab; --food:#14181f;
+  --a0:#2a78d6; --a1:#eb6834; --a2:#1baf7a; --a3:#eda100; --a4:#e87ba4; --a5:#008300;
+  --display:"IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#11141a; --panel:#1a1e26; --ink:#e9ecf1; --ink-2:#a3abba; --line:#2d333f; --cellline:#252a34;
+    --accent:#ef6b6a; --sel:#86b6ef; --sel-soft:#1d2a3d; --heat:134,182,239; --path:#e9ecf1;
+    --pos:#f08a88; --neg:#86b6ef; --food:#e9ecf1;
+    --a0:#3987e5; --a1:#d95926; --a2:#199e70; --a3:#c98500; --a4:#d55181; --a5:#2f9e2f;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#11141a; --panel:#1a1e26; --ink:#e9ecf1; --ink-2:#a3abba; --line:#2d333f; --cellline:#252a34;
+  --accent:#ef6b6a; --sel:#86b6ef; --sel-soft:#1d2a3d; --heat:134,182,239; --path:#e9ecf1;
+  --pos:#f08a88; --neg:#86b6ef; --food:#e9ecf1;
+  --a0:#3987e5; --a1:#d95926; --a2:#199e70; --a3:#c98500; --a4:#d55181; --a5:#2f9e2f;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px 48px}
+h1,h2,h3{font-family:var(--display);font-weight:600;text-wrap:balance;margin:0}
+.wrap{max-width:1480px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+header{display:flex;flex-direction:column;gap:4px}
+header h1{font-size:24px}
+header p{margin:0;color:var(--ink-2);font-size:13px;max-width:95ch}
+.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-2);font-weight:600}
+.seg{display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{all:unset;cursor:pointer;padding:5px 10px;font-size:13px;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--sel);color:var(--panel);font-weight:600}
+.seg button:focus-visible,.step button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.step{display:flex;align-items:center;gap:4px;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.step button{all:unset;cursor:pointer;border:1px solid var(--line);border-radius:5px;width:24px;text-align:center;line-height:24px}
+.step output{min-width:2.4em;text-align:center;font-weight:500}
+.step input{width:120px;accent-color:var(--sel)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card h2{font-size:17px}.card h3{font-size:14px}
+.muted{color:var(--ink-2);font-size:12.5px;margin:0}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media (max-width:1100px){.cols{grid-template-columns:1fr}}
+.col{display:flex;flex-direction:column;gap:6px;min-width:0}
+.col .head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.col .head b{font-family:var(--display);font-size:15px}
+.col .score{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums}
+.boards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.board{display:flex;flex-direction:column;gap:2px;min-width:0}
+.board span{font-size:11.5px;font-weight:600}
+.board.rep span{color:var(--accent)}
+.board canvas{width:100%;aspect-ratio:1/1;display:block;border:1px solid var(--line);border-radius:3px;background:var(--panel)}
+.board.rep canvas{border:2px solid var(--accent)}
+.note{font-size:12px;color:var(--ink-2);margin:0;min-height:2.6em}
+.info{font-family:var(--mono);font-size:12px;color:var(--ink-2);min-height:1.5em}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--ink-2);align-items:center}
+.sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px}
+@media (max-width:1100px){.two{grid-template-columns:1fr}}
+svg text{font-family:var(--mono);font-size:11px;fill:var(--ink-2)}
+table{border-collapse:collapse;font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums;width:100%}
+th,td{padding:3px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-family:var(--body);font-weight:600;font-size:11px;color:var(--ink-2)}
+th:first-child,td:first-child{text-align:left}
+td.diff{background:var(--sel-soft);font-weight:600}
+tr.cur td{background:var(--sel-soft)}
+.p{color:var(--pos)}.q{color:var(--neg)}
+.tablewrap{overflow-x:auto}
+.ideal{border-left:3px solid var(--accent);padding-left:9px;margin:0;font-size:13px}
+.amaps{display:grid;grid-template-columns:auto repeat(6,minmax(0,1fr));gap:4px 6px;align-items:center}
+.amaps canvas{width:100%;aspect-ratio:1/1;border:1px solid var(--line);border-radius:2px;background:var(--panel)}
+.amaps .rl{font-size:12px;font-weight:600;padding-right:4px}
+.amaps .cl{font-size:11px;text-align:center;color:var(--ink-2)}
+.tl canvas{width:100%;display:block}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Splice–Native Sample Explorer</h1>
+    <p>The saved MACA mixer scores each of the 16 splices and each of the 16 native counterfactuals <b>separately</b>. Credit for an agent is the factual score minus the mean of those 16 scores. This page shows one splice and one native rollout at a time, exactly as the mixer receives them. Every score shown was rebuilt from the archived episodes and checkpoints and matches the archive (<span id="nchecks"></span> checks).</p>
+  </header>
+
+  <div class="bar" role="toolbar" aria-label="Selection">
+    <div class="group"><span class="label">Task</span><div class="seg" id="setting"></div></div>
+    <div class="group"><span class="label">Scenario</span><div class="seg" id="pattern"></div></div>
+    <div class="group"><span class="label">Board</span><div class="seg" id="layout"></div></div>
+    <div class="group"><span class="label">Replaced agent</span><div class="seg" id="ego"></div></div>
+    <div class="group"><span class="label">Donor</span><div class="step"><button type="button" id="dprev" aria-label="Previous donor">‹</button><input type="range" id="donor" min="0" max="15" aria-label="Donor index"><output id="dout"></output><button type="button" id="dnext" aria-label="Next donor">›</button></div></div>
+    <div class="group"><span class="label">Native sample</span><div class="step"><button type="button" id="nprev" aria-label="Previous native sample">‹</button><input type="range" id="native" min="0" max="15" aria-label="Native sample index"><output id="nout"></output><button type="button" id="nnext" aria-label="Next native sample">›</button></div></div>
+  </div>
+
+  <section class="card">
+    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;align-items:baseline">
+      <h2 id="title"></h2>
+      <div class="legend">
+        <span><span class="sw" style="background:rgba(var(--heat),.85)"></span>share of steps on cell</span>
+        <span>— path, light → dark over time</span><span>◆ LOAD</span><span>○ start</span><span>□ end</span>
+        <span>dashed square = food F&lt;slot&gt; / level</span><span>✕ = collected (step)</span>
+      </div>
+    </div>
+    <div class="cols">
+      <div class="col" id="colF"></div>
+      <div class="col" id="colS"></div>
+      <div class="col" id="colN"></div>
+    </div>
+    <div class="info" id="hover">Hover a board to inspect a cell.</div>
+  </section>
+
+  <div class="two">
+    <section class="card">
+      <h2>Scores: each dot is one mixer call</h2>
+      <p class="muted">Every splice and every native rollout is scored on its own. The highlighted dots are the two samples above. The bars are the means that define credit: credit = factual − mean.</p>
+      <div id="strip"></div>
+      <div class="tablewrap" id="credits"></div>
+    </section>
+    <section class="card">
+      <h2>What this scenario should look like</h2>
+      <p class="ideal" id="ideal"></p>
+      <p class="muted">Ideal credit (A0, A1, A2) for a score that measures collected food, from walkthrough 93. The teacher (negative mean GAE) is inverted relative to return when food is collected, so compare signs with Return Δ.</p>
+      <h3>Context block the mixer reads</h3>
+      <p class="muted">Food positions are scaled by grid − 1; −1 means the slot is empty (eaten). A splice copies the factual context exactly, including the factual end-of-episode food. Highlighted cells differ from factual.</p>
+      <div class="tablewrap" id="ctx"></div>
+    </section>
+  </div>
+
+  <section class="card tl">
+    <h2>Requested actions over time</h2>
+    <p class="muted">Occupancy throws away this ordering; the mixer never sees it. × marks a requested move whose position did not change (blocked or invalid). Vertical lines mark food collections. The donor row is on the donor's own clock, unrelated to the factual episode.</p>
+    <div class="legend" id="alegend"></div>
+    <canvas id="timeline" height="10"></canvas>
+  </section>
+
+  <section class="card">
+    <h2 id="atitle"></h2>
+    <p class="muted">The replaced agent's block of the mixer input, split by requested action: share of steps at each cell with that action. The six boards in a row sum to the board above. Partner blocks are unchanged in the splice and shown in the first section.</p>
+    <div class="amaps" id="amaps"></div>
+  </section>
+</div>
+
+<script>
+const DATA = __DATA__;
+const A = DATA.actions;
+const st = {s:0, p:0, l:0, e:0, d:0, n:0};
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const fmt = (v, d=3) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d);
+const sgn = v => v > 5e-4 ? "p" : v < -5e-4 ? "q" : "";
+const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+$("nchecks").textContent = DATA.checks + "/" + DATA.checks;
+
+function S(){ return DATA.settings[st.s]; }
+function cases(){ return S().cases.filter(c => c.pattern === S().patterns[st.p]); }
+function C(){ return cases()[st.l]; }
+
+function seg(el, names, key, after){
+  el.innerHTML = "";
+  names.forEach((name, i) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = name;
+    b.setAttribute("aria-pressed", i === st[key]);
+    b.addEventListener("click", () => { st[key] = i; if (after) after(); render(); });
+    el.appendChild(b);
+  });
+}
+
+/* Trajectory views. Factual and native: per agent cell/action per step.
+   Splice: partners factual, replaced agent = donor d (own clock, truncated to factual length). */
+function trajFactual(c){ return [0,1,2].map(a => ({cell:c.fact.cell.map(r => r[a]), act:c.fact.act.map(r => r[a])})); }
+function trajNative(c, e, n){ const x = c.native[e][n]; return [0,1,2].map(a => ({cell:x.cell.map(r => r[a]), act:x.act.map(r => r[a])})); }
+function trajSplice(c, e, d){
+  const t = trajFactual(c), T = c.fact.cell.length, donor = S().donors[d][e];
+  t[e] = {cell: donor.cell.slice(0, T), act: donor.act.slice(0, T)};
+  return t;
+}
+function occupancy(tr, G){
+  const occ = new Float64Array(G * G * 6), n = tr.cell.length;
+  tr.cell.forEach((cell, t) => { occ[cell * 6 + tr.act[t]] += 1 / n; });
+  return occ;
+}
+
+function boardCanvas(cv, G, c, tr, opts){
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || 140;
+  cv.width = w * dpr; cv.height = w * dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const s = w / G, heat = css("--heat"), ink = css("--path");
+  g.clearRect(0, 0, w, w);
+  const vals = opts.values;
+  for (let i = 0; i < G * G; i++){
+    if (vals[i] > 0){ g.fillStyle = `rgba(${heat},${Math.min(1, .12 + .88 * Math.sqrt(vals[i]))})`; g.fillRect((i % G) * s, Math.floor(i / G) * s, s, s); }
+  }
+  g.strokeStyle = css("--cellline"); g.lineWidth = 1;
+  for (let i = 1; i < G; i++){ g.beginPath(); g.moveTo(i*s,0); g.lineTo(i*s,w); g.moveTo(0,i*s); g.lineTo(w,i*s); g.stroke(); }
+  c.foods.forEach(([y, x, lvl], k) => {
+    g.setLineDash([3, 2]); g.strokeStyle = css("--food"); g.lineWidth = 1.2;
+    g.strokeRect(x*s + 1.5, y*s + 1.5, s - 3, s - 3); g.setLineDash([]);
+    g.fillStyle = css("--food"); g.font = `600 ${Math.max(8, s*.3)}px IBM Plex Mono, monospace`;
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(`F${k}`, x*s + s/2, y*s + s*.36); g.fillText(`L${lvl}`, x*s + s/2, y*s + s*.7);
+    if (opts.collect && opts.collect[k] >= 0){
+      g.strokeStyle = css("--accent"); g.lineWidth = 2;
+      g.beginPath(); g.moveTo(x*s+3, y*s+3); g.lineTo(x*s+s-3, y*s+s-3); g.moveTo(x*s+s-3, y*s+3); g.lineTo(x*s+3, y*s+s-3); g.stroke();
+    }
+  });
+  if (tr){
+    const pts = tr.cell.map(i => [(i % G) * s + s/2, Math.floor(i / G) * s + s/2]), n = pts.length;
+    g.lineWidth = 1.6; g.lineCap = "round";
+    for (let t = 1; t < n; t++){
+      if (pts[t][0] === pts[t-1][0] && pts[t][1] === pts[t-1][1]) continue;
+      g.globalAlpha = .25 + .75 * t / n; g.strokeStyle = ink;
+      g.beginPath(); g.moveTo(...pts[t-1]); g.lineTo(...pts[t]); g.stroke();
+    }
+    g.globalAlpha = 1;
+    tr.act.forEach((a, t) => { if (a === 5){ const [px, py] = pts[t]; g.fillStyle = ink; g.beginPath();
+      g.moveTo(px, py - s*.18); g.lineTo(px + s*.18, py); g.lineTo(px, py + s*.18); g.lineTo(px - s*.18, py); g.fill(); } });
+    g.strokeStyle = ink; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(pts[0][0], pts[0][1], s*.3, 0, 2*Math.PI); g.stroke();
+    const [ex, ey] = pts[n-1]; g.strokeRect(ex - s*.22, ey - s*.22, s*.44, s*.44);
+  }
+}
+
+function hoverFor(cv, G, tr, label, only){
+  cv.onmousemove = ev => {
+    const rect = cv.getBoundingClientRect(), x = Math.floor((ev.clientX - rect.left) / rect.width * G),
+          y = Math.floor((ev.clientY - rect.top) / rect.height * G), cell = y * G + x;
+    const counts = A.map(() => 0); let steps = [];
+    tr.cell.forEach((c, t) => { if (c === cell && (only === undefined || tr.act[t] === only)){ counts[tr.act[t]]++; steps.push(t + 1); } });
+    const total = counts.reduce((a, b) => a + b, 0);
+    $("hover").textContent = total ? `${label} · cell (${y}, ${x}) · ${total} of ${tr.cell.length} steps (${(100*total/tr.cell.length).toFixed(0)}%) · ` +
+      A.map((a, i) => counts[i] ? `${a} ${counts[i]}` : "").filter(Boolean).join(", ") + ` · steps ${steps.slice(0, 8).join(", ")}${steps.length > 8 ? "…" : ""}`
+      : `${label} · cell (${y}, ${x}) · not visited`;
+  };
+  cv.onmouseleave = () => { $("hover").textContent = "Hover a board to inspect a cell."; };
+}
+
+function column(el, title, score, note, trajs, collect, c){
+  const G = S().grid;
+  el.innerHTML = `<div class="head"><b>${title}</b><span class="score">${score}</span></div><div class="boards"></div><p class="note">${note}</p>`;
+  const wrap = el.querySelector(".boards");
+  trajs.forEach((tr, a) => {
+    const div = document.createElement("div");
+    div.className = "board" + (a === st.e && title !== "Factual" ? " rep" : "");
+    div.innerHTML = `<span>A${a}${a === st.e ? " · replaced" : ""}</span><canvas></canvas>`;
+    wrap.appendChild(div);
+    const cv = div.querySelector("canvas"), occ = occupancy(tr, G), vals = new Float64Array(G * G);
+    for (let i = 0; i < G * G; i++) for (let k = 0; k < 6; k++) vals[i] += occ[i*6 + k];
+    requestAnimationFrame(() => boardCanvas(cv, G, c, tr, {values: vals, collect}));
+    hoverFor(cv, G, tr, `${title} A${a}`);
+  });
+}
+
+function strip(c){
+  const sp = c.splice[st.e], nv = c.native[st.e].map(x => x.mixer), f = c.fact.mixer;
+  const all = sp.concat(nv, [f]); let lo = Math.min(...all), hi = Math.max(...all);
+  const pad = (hi - lo) * .08 || .1; lo -= pad; hi += pad;
+  const W = 560, H = 150, L = 92, R = 14, X = v => L + (v - lo) / (hi - lo) * (W - L - R);
+  const raw = (hi - lo) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw))), norm = raw / mag;
+  const step = (norm < 1.5 ? 1 : norm < 3.5 ? 2 : norm < 7.5 ? 5 : 10) * mag, ticks = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
+  const row = (vals, y, sel, color, name) => vals.map((v, i) =>
+    `<circle cx="${X(v).toFixed(1)}" cy="${y + ((i % 3) - 1) * 5}" r="${i === sel ? 6 : 4}" fill="${color}" fill-opacity="${i === sel ? 1 : .55}" stroke="${i === sel ? css("--ink") : css("--panel")}" stroke-width="${i === sel ? 2 : 1}"><title>${name} ${i}: ${v.toFixed(4)}</title></circle>`).join("") +
+    `<line x1="${X(mean(vals))}" x2="${X(mean(vals))}" y1="${y-14}" y2="${y+14}" stroke="${css("--ink")}" stroke-width="2.5"/>`;
+  $("strip").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Per-sample mixer scores">
+    ${ticks.map(v => `<line x1="${X(v)}" x2="${X(v)}" y1="18" y2="${H-26}" stroke="${css("--line")}"/><text x="${X(v)}" y="${H-10}" text-anchor="middle">${v.toFixed(2)}</text>`).join("")}
+    <line x1="${X(f)}" x2="${X(f)}" y1="12" y2="${H-26}" stroke="${css("--sel")}" stroke-width="2" stroke-dasharray="5 3"/>
+    <text x="${X(f)}" y="10" text-anchor="middle" style="fill:${css("--sel")}">factual ${f.toFixed(3)}</text>
+    <text x="4" y="52">Splice A${st.e}</text>${row(sp, 48, st.d, css("--a1"), "donor")}
+    <text x="4" y="100">Native A${st.e}</text>${row(nv, 96, st.n, css("--a2"), "native sample")}
+  </svg>`;
+  const rows = [0,1,2].map(e => {
+    const s = c.fact.mixer - mean(c.splice[e]), n = c.fact.mixer - mean(c.native[e].map(x => x.mixer)),
+          t = c.fact.teacher - mean(c.native[e].map(x => x.teacher)), r = c.ret - mean(c.native[e].map(x => x.ret));
+    return `<tr class="${e === st.e ? "cur" : ""}"><td>A${e}</td><td class="${sgn(s)}">${fmt(s)}</td><td class="${sgn(n)}">${fmt(n)}</td><td class="${sgn(t)}">${fmt(t)}</td><td class="${sgn(r)}">${fmt(r)}</td></tr>`;
+  }).join("");
+  $("credits").innerHTML = `<table><tr><th>Agent</th><th>Splice credit</th><th>Native mixer credit</th><th>Teacher credit</th><th>Return Δ</th></tr>${rows}</table>
+    <p class="muted" style="margin-top:6px">Credits use this task's mixer units; Return Δ = factual return − mean native return. These are means over all 16 samples, not the two selected ones.</p>`;
+}
+
+function context(c){
+  const labels = S().ctxlabels, f = c.fact.ctx, n = c.native[st.e][st.n].ctx;
+  const head = `<tr><th>Input</th>${labels.map(l => `<th>${l}</th>`).join("")}</tr>`;
+  const row = (name, v) => `<tr><td>${name}</td>${v.map((x, j) => `<td class="${Math.abs(x - f[j]) > 1e-6 ? "diff" : ""}">${x.toFixed(2)}</td>`).join("")}</tr>`;
+  $("ctx").innerHTML = `<table>${head}${row("Factual", f)}${row(`Splice, donor ${st.d}`, f)}${row(`Native, sample ${st.n}`, n)}</table>`;
+}
+
+function timeline(c){
+  const cv = $("timeline"), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, T = 50;
+  const rows = [["Factual", trajFactual(c), c.fact.collect], [`Native ${st.n}`, trajNative(c, st.e, st.n), c.native[st.e][st.n].collect]];
+  const donor = S().donors[st.d][st.e];
+  const lineH = 15, gap = 12, labelW = 120, nrows = 3 + 3 + 1, h = nrows * lineH + 2 * gap + 30;
+  cv.style.height = h + "px"; cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const cw = (w - labelW - 8) / T, colors = [0,1,2,3,4,5].map(i => css(`--a${i}`));
+  g.font = "11px IBM Plex Mono, monospace"; g.textBaseline = "middle";
+  let y = 4;
+  const drawRow = (label, tr, isRep) => {
+    g.fillStyle = isRep ? css("--accent") : css("--ink-2"); g.textAlign = "right"; g.fillText(label, labelW - 6, y + lineH/2);
+    tr.act.forEach((a, t) => { g.fillStyle = colors[a]; g.fillRect(labelW + t*cw, y + 1, Math.max(1, cw - 1), lineH - 2); });
+    tr.act.forEach((a, t) => {
+      if (a >= 1 && a <= 4 && t + 1 < tr.cell.length && tr.cell[t+1] === tr.cell[t]){
+        const cx = labelW + t*cw + cw/2, cy = y + lineH/2; g.strokeStyle = css("--ink"); g.lineWidth = 1.2;
+        g.beginPath(); g.moveTo(cx-3, cy-3); g.lineTo(cx+3, cy+3); g.moveTo(cx+3, cy-3); g.lineTo(cx-3, cy+3); g.stroke(); }
+    });
+    y += lineH;
+  };
+  rows.forEach(([name, trs, collect]) => {
+    const top = y;
+    trs.forEach((tr, a) => drawRow(`${name} A${a}`, tr, a === st.e && name !== "Factual"));
+    collect.forEach((step, k) => { if (step >= 0){ const x = labelW + (step - 1) * cw + cw; g.strokeStyle = css("--ink"); g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(x, top - 2); g.lineTo(x, y + 2); g.stroke(); g.fillStyle = css("--ink"); g.textAlign = "left"; g.fillText(`F${k}@${step}`, x + 2, top + 5); } });
+    y += gap;
+  });
+  drawRow(`Donor ${st.d} A${st.e}`, {act: donor.act.slice(0, T), cell: donor.cell.slice(0, T)}, true);
+  g.fillStyle = css("--ink-2"); g.textAlign = "center";
+  for (let t = 0; t <= T; t += 10) g.fillText(String(t), labelW + t*cw, y + 12);
+  g.fillText("step", labelW + T*cw/2, y + 26);
+  if (donor.act.length < T){ g.textAlign = "left"; g.fillText(`donor ends at ${donor.act.length}`, labelW + donor.act.length*cw + 4, y - lineH/2); }
+}
+
+function actionMaps(c){
+  const G = S().grid, e = st.e;
+  const conds = [["Factual", trajFactual(c)[e]], [`Splice d${st.d}`, trajSplice(c, e, st.d)[e]], [`Native n${st.n}`, trajNative(c, e, st.n)[e]]];
+  $("atitle").textContent = `Mixer input for A${e}, one sample each, by action`;
+  const el = $("amaps"); el.innerHTML = `<div></div>` + A.map(a => `<div class="cl">${a}</div>`).join("");
+  conds.forEach(([name, tr]) => {
+    el.insertAdjacentHTML("beforeend", `<div class="rl">${name}</div>`);
+    const occ = occupancy(tr, G);
+    A.forEach((_, k) => {
+      const cv = document.createElement("canvas"); el.appendChild(cv);
+      const vals = new Float64Array(G * G); for (let i = 0; i < G*G; i++) vals[i] = occ[i*6 + k];
+      requestAnimationFrame(() => boardCanvas(cv, G, c, null, {values: vals}));
+      hoverFor(cv, G, tr, `${name} A${e} ${A[k]}`, k);
+    });
+  });
+}
+
+function render(){
+  const s = S();
+  seg($("setting"), DATA.settings.map(x => x.title), "s", () => { st.p = 0; st.l = 0; });
+  seg($("pattern"), s.patterns.map(p => s.cases.find(c => c.pattern === p).label), "p", () => { st.l = 0; });
+  seg($("layout"), cases().map(c => `seed ${c.seed}`), "l");
+  seg($("ego"), ["A0", "A1", "A2"], "e");
+  $("donor").value = st.d; $("dout").textContent = st.d; $("native").value = st.n; $("nout").textContent = st.n;
+  const c = C(), e = st.e, nat = c.native[e][st.n], donor = s.donors[st.d][e];
+  $("title").textContent = `${c.label} · seed ${c.seed} · factual return ${c.ret.toFixed(3)} · replaced A${e}`;
+  column($("colF"), "Factual", `mixer ${c.fact.mixer.toFixed(4)}`,
+    "The scripted episode. Its occupancy and context are the factual mixer input.", trajFactual(c), c.fact.collect, c);
+  column($("colS"), `Splice · donor ${st.d}`, `mixer ${c.splice[e][st.d].toFixed(4)}`,
+    `A${e}'s block is donor ${st.d}'s A${e} occupancy (${Math.min(donor.cell.length, c.fact.cell.length)} steps, its own start and clock). Partners and the food context are factual, so the food markers show the factual outcome.`,
+    trajSplice(c, e, st.d), c.fact.collect, c);
+  column($("colN"), `Native CF · sample ${st.n}`, `mixer ${nat.mixer.toFixed(4)} · return ${nat.ret.toFixed(3)}`,
+    `A${e} acts uniformly at random from its real start; teammates replay their recorded requested actions through native dynamics. Teacher score ${nat.teacher.toFixed(4)}.`,
+    trajNative(c, e, st.n), nat.collect, c);
+  strip(c); context(c); timeline(c); actionMaps(c);
+  $("ideal").textContent = c.ideal;
+  $("alegend").innerHTML = A.map((a, i) => `<span><span class="sw" style="background:var(--a${i})"></span>${a}</span>`).join("");
+  try { history.replaceState(null, "", `#${s.id}/${c.pattern}/${st.l}/${e}/${st.d}/${st.n}`); } catch (_) {}
+}
+
+function fromHash(){
+  const [s, p, l, e, d, n] = (location.hash || "").slice(1).split("/");
+  const si = DATA.settings.findIndex(x => x.id === s); if (si < 0) return;
+  st.s = si; const pi = DATA.settings[si].patterns.indexOf(p); if (pi >= 0) st.p = pi;
+  const num = (v, max) => { const x = parseInt(v, 10); return Number.isInteger(x) && x >= 0 && x <= max ? x : 0; };
+  st.l = num(l, cases().length - 1); st.e = num(e, 2); st.d = num(d, 15); st.n = num(n, 15);
+}
+$("donor").addEventListener("input", ev => { st.d = +ev.target.value; render(); });
+$("native").addEventListener("input", ev => { st.n = +ev.target.value; render(); });
+$("dprev").onclick = () => { st.d = (st.d + 15) % 16; render(); };
+$("dnext").onclick = () => { st.d = (st.d + 1) % 16; render(); };
+$("nprev").onclick = () => { st.n = (st.n + 15) % 16; render(); };
+$("nnext").onclick = () => { st.n = (st.n + 1) % 16; render(); };
+let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", render);
+new MutationObserver(render).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
+fromHash(); render();
+</script>
