@@ -1,12 +1,16 @@
 """Train one vanilla teacher, then a fresh true-CF policy with fixed teacher units."""
 
 import argparse
+from datetime import datetime, timezone
 import fcntl
 import json
+import os
 from pathlib import Path
 import shlex
 import shutil
+import subprocess
 import sys
+import tempfile
 
 from experiment_paths import create_run_directory, describe_jobs, settings_for
 from plot_lbf_experiment import plot_experiment
@@ -50,9 +54,32 @@ def main():
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--resume", type=Path)
+    parser.add_argument("--tmux", action="store_true", help="Launch in a detached epymarl-maca tmux window")
     args = parser.parse_args()
-    if args.resume and args.dry_run:
-        parser.error("Use --resume separately from --dry-run")
+    if args.dry_run and (args.resume or args.tmux):
+        parser.error("Use --dry-run separately from --resume/--tmux")
+    if args.tmux:
+        parent = ROOT / "results/lbf_frozen_true_cf"
+        parent.mkdir(parents=True, exist_ok=True)
+        session = "epymarl-maca"
+        if subprocess.run(["tmux", "has-session", "-t", "=" + session], capture_output=True).returncode:
+            subprocess.run(["tmux", "new-session", "-d", "-s", session, "-c", str(ROOT)], check=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        fd, log = tempfile.mkstemp(prefix=f"launch_{stamp}_", suffix=".log", dir=parent)
+        os.close(fd)
+        command = [sys.executable, "-u", str(Path(__file__).resolve()), "--seed", str(args.seed)]
+        if args.smoke:
+            command.append("--smoke")
+        if args.resume:
+            command += ["--resume", str(args.resume.resolve())]
+        window = subprocess.check_output([
+            "tmux", "new-window", "-d", "-P", "-F", "#{window_id}",
+            "-t", session + ":", "-n", f"frozen-true-cf-{args.seed}", "-c", str(ROOT),
+            f"exec {shlex.join(command)} >> {shlex.quote(log)} 2>&1",
+        ], text=True).strip()
+        print(f"Started {session} window {window}; log: {log}", flush=True)
+        print(f"Attach: tmux attach -t {session}", flush=True)
+        return
     if not args.resume and not args.dry_run:
         parent = ROOT / "results/lbf_frozen_true_cf"
         matches = []
