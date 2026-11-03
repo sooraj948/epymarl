@@ -156,3 +156,19 @@ def test_shared_training_loop_saves_final_state_and_skips_duplicate_final_save(t
     else:
         assert not learner.saved_updates
         assert not (tmp_path / "models").exists()
+
+
+def test_full_retention_keeps_every_published_checkpoint(tmp_path):
+    for step, value in ((0, "init"), (100, "mid"), (250, "final")):
+        save_latest_checkpoint(writer(value), tmp_path, step, keep_previous=True)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["0", "100", "250"]
+    assert (tmp_path / "0/agent.th").read_text() == "init"
+    with pytest.raises(ValueError, match="newer"):
+        save_latest_checkpoint(writer("old"), tmp_path, 200, keep_previous=True)
+
+
+def test_checkpoint_retention_defaults_to_latest_and_rejects_unknown_modes():
+    assert training.checkpoint_retention(SimpleNamespace()) == "latest"
+    assert training.checkpoint_retention(SimpleNamespace(checkpoint_retention="all")) == "all"
+    with pytest.raises(ValueError, match="latest or all"):
+        training.checkpoint_retention(SimpleNamespace(checkpoint_retention="some"))

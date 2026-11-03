@@ -6,8 +6,11 @@ import shutil
 import tempfile
 
 
-def save_latest_checkpoint(save_models, directory, timestep):
+def save_latest_checkpoint(save_models, directory, timestep, keep_previous=False):
     """Keep one numeric checkpoint, preserving the old one if saving fails.
+
+    ``keep_previous=True`` (``checkpoint_retention=all``) publishes the same way
+    but never prunes, so a run keeps its full checkpoint history.
 
     Staging and publication share a filesystem, so readers never discover a
     partially written numeric checkpoint. Only older numeric directories inside
@@ -34,6 +37,7 @@ def save_latest_checkpoint(save_models, directory, timestep):
         # Cleanup must not mask the original save failure or remove the old model.
         shutil.rmtree(staging, ignore_errors=True)
         raise
-    for previous in numeric:
-        shutil.rmtree(previous)
+    if not keep_previous:
+        for previous in numeric:
+            shutil.rmtree(previous)
     return target

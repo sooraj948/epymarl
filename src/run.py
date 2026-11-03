@@ -96,14 +96,23 @@ def evaluate_sequential(args, runner):
     runner.close_env()
 
 
+def checkpoint_retention(args):
+    retention = getattr(args, "checkpoint_retention", "latest")
+    if retention not in ("latest", "all"):
+        raise ValueError("checkpoint_retention must be latest or all")
+    return retention
+
+
 def save_checkpoint(args, learner, logger, timestep):
     directory = os.path.join(args.local_results_path, "models", args.unique_token)
-    logger.console_logger.info("Saving latest model at timestep {} in {}".format(timestep, directory))
-    saved = save_latest_checkpoint(learner.save_models, directory, timestep)
+    keep = checkpoint_retention(args) == "all"
+    logger.console_logger.info("Saving {} model at timestep {} in {}".format(
+        "retained" if keep else "latest", timestep, directory))
+    saved = save_latest_checkpoint(learner.save_models, directory, timestep, keep_previous=keep)
     if args.use_wandb and args.wandb_save_model:
         mirror = os.path.join(logger.wandb.dir, "models", args.unique_token)
         save_latest_checkpoint(lambda destination: shutil.copytree(saved, destination, dirs_exist_ok=True),
-                               mirror, timestep)
+                               mirror, timestep, keep_previous=keep)
     return saved
 
 
@@ -209,6 +218,9 @@ def run_sequential(args, logger):
     last_time = start_time
 
     logger.console_logger.info("Beginning training for {} timesteps".format(args.t_max))
+    # Full retention also records the untrained initialization for time-course analyses.
+    if args.save_model and checkpoint_retention(args) == "all" and runner.t_env == 0:
+        save_checkpoint(args, learner, logger, 0)
 
     while runner.t_env <= args.t_max:
         # Run for a whole episode at a time

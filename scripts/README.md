@@ -9,12 +9,15 @@ directories are removed. The final trained state is also saved at completion.
 This applies to MAPPO, MACA, COMA, QMIX and the other registered learners, plus
 local W&B model mirrors. No additional launcher flag is required; save intervals
 still control the frequency of recovery snapshots. Plots, metrics, logs and
-credit histories are independent of checkpoint retention.
+credit histories are independent of checkpoint retention. Set
+`checkpoint_retention=all` to keep every snapshot plus the untrained step-0
+model (for time-course analyses); the default `latest` is unchanged.
 
 Run the commands below from the repository root. Shell wrappers choose `../.TPCA/bin/python` unless `MACA_PYTHON` is set. They also work when invoked by absolute path from another directory.
 
 | Script | Purpose |
 | --- | --- |
+| `calibrate_intrinsic_score.py` | Offline direct-score beta calibration from the pinned control ledgers in `manifests/credit_signal_controls.json`; verifies ledger hashes, prints k and direct beta, `--output` writes JSON. No rollouts. |
 | `run_frozen_true_cf.py` | Seed 1587: vanilla MAPPO 3M, export `teacher.th` with reward moments, then fresh true CF 3M with frozen teacher; plots and AUC CSV. Use `--tmux` for a detached window, `--dry-run`, `--smoke`, or `--resume PATH`. |
 | `run_shared_suite.sh` | Shared MAPPO/MACA/COMA matrix; task, beta, normalization and step-budget selectors |
 | `run_maca_10x10.sh` | MACA-only 10×10 beta sweep |
