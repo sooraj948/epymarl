@@ -15,6 +15,7 @@ Run the commands below from the repository root. Shell wrappers choose `../.TPCA
 
 | Script | Purpose |
 | --- | --- |
+| `run_frozen_true_cf.py` | Seed 1587: vanilla MAPPO 3M, export `teacher.th` with reward moments, then fresh true CF 3M with frozen teacher; plots and AUC CSV. Use `--dry-run`, `--smoke`, or `--resume PATH`. |
 | `run_shared_suite.sh` | Shared MAPPO/MACA/COMA matrix; task, beta, normalization and step-budget selectors |
 | `run_maca_10x10.sh` | MACA-only 10×10 beta sweep |
 | `run_maca_10x10_shaped_norm.sh` | 10×10 MACA with post-shaping reward moments |

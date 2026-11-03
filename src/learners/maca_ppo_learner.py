@@ -1,6 +1,7 @@
 """MACA reward preparation with the unchanged EPyMARL n-step PPO update."""
 
 from pathlib import Path
+from hashlib import sha256
 import time
 
 import torch
@@ -28,11 +29,29 @@ class MACAPPOLearner(PPOLearner):
         if beta < 0 or not torch.isfinite(torch.tensor(beta)):
             raise ValueError("MACA beta must be finite and nonnegative")
         self.adapter = None
+        self.teacher = None
+        self.teacher_sha256 = None
         self.shaped_rewards = None
         self._preparation_seconds = 0.0
         if beta > 0:
             from modules.maca_adapter import MACAAdapter
             self.adapter = MACAAdapter(args, scheme, self.critic, logger, policy_mac=self.mac)
+        teacher_path = args.maca.get("teacher_checkpoint", "")
+        if teacher_path:
+            if self.adapter is None:
+                raise ValueError("Frozen teacher requires positive MACA beta")
+            from .teacher_checkpoint import load_teacher
+            from modules.maca_adapter import EPyMARLScorer
+            self.teacher, mean, std = load_teacher(teacher_path, args, self.critic)
+            self.teacher_sha256 = sha256(Path(teacher_path).read_bytes()).hexdigest()
+            scorer = EPyMARLScorer(self.teacher, self.adapter.config)
+            scorer.set_reward_normalization(mean, std)
+            self.adapter.pipeline.frozen = scorer
+
+    def cuda(self):
+        super().cuda()
+        if self.teacher is not None:
+            self.teacher.cuda()
 
     def train(self, batch, t_env, episode_num):
         if self.adapter is None:
@@ -64,7 +83,8 @@ class MACAPPOLearner(PPOLearner):
                 start = time.perf_counter()
                 if self.args.standardise_rewards:
                     mean, std = self.rew_ms.mean, torch.sqrt(self.rew_ms.var)
-                    self.adapter.pipeline.frozen.set_reward_normalization(mean.item(), std.item())
+                    if self.teacher is None:
+                        self.adapter.pipeline.frozen.set_reward_normalization(mean.item(), std.item())
                 self.shaped_rewards = self.adapter.prepare(batch, self._t_env)
                 if self.args.standardise_rewards:
                     if self.reward_standardization == "shaped":
@@ -82,6 +102,7 @@ class MACAPPOLearner(PPOLearner):
     def save_models(self, path):
         super().save_models(path)
         torch.save({
+            "teacher_sha256": self.teacher_sha256,
             "adapter": self.adapter.state_dict() if self.adapter is not None else None,
             "reward_standardization": self.reward_standardization,
             "target_critic": self.target_critic.state_dict(),
@@ -96,6 +117,8 @@ class MACAPPOLearner(PPOLearner):
         super().load_models(path)
         self.old_mac.load_state(self.mac)
         state = torch.load(Path(path) / "maca_state.th", map_location="cpu", weights_only=False)
+        if state.get("teacher_sha256") != self.teacher_sha256:
+            raise ValueError("MACA checkpoint frozen teacher does not match this run")
         if state.get("reward_standardization", "environment") != self.reward_standardization:
             raise ValueError("MACA checkpoint reward standardization mode does not match this run")
         if (state["adapter"] is None) != (self.adapter is None):

@@ -257,10 +257,15 @@ class PPOLearner:
         self.target_critic.cuda()
 
     def save_models(self, path):
+        from .teacher_checkpoint import save_teacher
+
         self.mac.save_models(path)
         th.save(self.critic.state_dict(), "{}/critic.th".format(path))
         th.save(self.agent_optimiser.state_dict(), "{}/agent_opt.th".format(path))
         th.save(self.critic_optimiser.state_dict(), "{}/critic_opt.th".format(path))
+        # Only vanilla PPO exports teachers trained against environment rewards.
+        if self.args.learner == "ppo_learner":
+            save_teacher(path, self.args, self.critic, getattr(self, "rew_ms", None))
 
     def load_models(self, path):
         self.mac.load_models(path)

@@ -24,6 +24,7 @@ eps_clip: 0.2
 name: "maca_mappo"
 t_max: 20050000
 maca:
+  teacher_checkpoint: ""  # Optional frozen vanilla teacher.th with fixed reward moments.
   counterfactual_mode: splice  # true: native joint rollouts, no mixer
   true_cf_samples: 3  # native rollouts per replaced agent in counterfactual_mode=true
   score_kind: negative_mean_gae  # or mean_value, initial_td_mean, cumulative_value_mean

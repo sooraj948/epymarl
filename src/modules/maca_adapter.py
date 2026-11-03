@@ -143,6 +143,7 @@ class EPyMARLScorer(FrozenPPOScorer):
 
 class MACAAdapter:
     options = {
+        "teacher_checkpoint",
         "beta", "beta_threshold", "beta_ramp", "fit_freq", "mixer_epochs",
         "mixer_batch_size", "n_samples", "buffer_capacity", "warmup_episodes",
         "shape_wins", "shape_nonperfect", "ppo_gae_lambda", "reward_standardization",
@@ -159,6 +160,7 @@ class MACAAdapter:
 
     def _configure_algorithm(self, c, args):
         c.online_critic_score = c.mean_advantage_score = c.gae_advantage_score = True
+        c.online_critic_score = not bool(args.maca.get("teacher_checkpoint"))
         c.negate_mean_advantage_score = c.occupancy_goal_input = True
         c.occupancy_level_input = True
         c.centralized_critic, c.shared_critic = True, args.critic_type == "cv_critic"
@@ -312,7 +314,8 @@ class MACAAdapter:
         return {
             "board_source": "privileged_rollout_channel" if self.limited_sight else "full_sight_observations",
             "critic_input_source": "recorded_observations" if self.limited_sight else "reconstructed_full_sight_observations",
-            "variant": ("online_native_true_cf" if self.config.counterfactual_mode == "true"
+            "variant": ("frozen_native_true_cf" if args.maca.get("teacher_checkpoint")
+                        else "online_native_true_cf" if self.config.counterfactual_mode == "true"
                         else "online_random_donor_splice"), "policy_advantages": "epymarl_nstep",
             "signature_schema": ("occupancy_food_coordinates_levels_v2" if self.pipeline.mixer
                                  else "native_joint_states_no_mixer"),

@@ -19,8 +19,8 @@ def plot_experiment(stage, cohorts, output, limit=None):
     output = Path(output)
     limit = stage["budget_steps"] if limit is None else limit
     seeds = sorted(int(seed) for seed in next(iter(cohorts.values())))
-    if len(seeds) < 2:
-        raise ValueError("A comparison requires at least two matched seeds")
+    if not seeds:
+        raise ValueError("A comparison requires at least one matched seed")
     runs, sources = {}, []
     for method, paths in cohorts.items():
         if sorted(int(s) for s in paths) != seeds:
@@ -79,7 +79,8 @@ def plot_experiment(stage, cohorts, output, limit=None):
                 raw.extend({"method": method, "seed": seed, "metric": metric, "step": x, "value": y}
                            for x, y in zip(steps[keep], scores[keep]))
             values = np.stack(values)
-            mean, std = values.mean(axis=0), values.std(axis=0, ddof=1)
+            mean = values.mean(axis=0)
+            std = values.std(axis=0, ddof=1) if len(seeds) > 1 else np.zeros_like(mean)
             ax.plot(grid / 1e6, mean, color=colors[method], label=labels[method], lw=2.3)
             ax.fill_between(grid / 1e6, mean - std, mean + std, color=colors[method], alpha=.14, lw=0)
             summaries.append({"method": method, "metric": metric, "last_common_step": stop,
@@ -119,7 +120,8 @@ def plot_experiment(stage, cohorts, output, limit=None):
     (plots / "comparison_metadata.json").write_text(json.dumps({
         "experiment": stage["number"], "environment": stage["environment"], "seeds": seeds,
         "display_limit_steps": limit, "support": support, "sources": sources,
-        "aggregation": "mean and sample SD across seeds, ddof=1; no per-seed aggregation",
+        "aggregation": ("mean and sample SD across seeds, ddof=1; no per-seed aggregation"
+                        if len(seeds) > 1 else "one seed; no uncertainty estimate"),
         "alignment": "401 common-support points; linear interpolation; no extrapolation",
         "smoothing": "none", "summary": summaries}, indent=2) + "\n")
     print(f"Experiment {stage['number']} comparison: {plots / 'comparison.png'}", flush=True)
