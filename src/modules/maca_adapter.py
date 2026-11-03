@@ -141,6 +141,16 @@ class EPyMARLScorer(FrozenPPOScorer):
         return values.cpu().numpy()
 
 
+# Opt-in ablation keys declared in the YAML; at these values they are dropped so
+# default runs see exactly the historical settings (see modules.maca_signal_adapter).
+DEFAULT_ABLATION_SETTINGS = {"intrinsic_signal": "cf_credit", "occupancy_level_input": None}
+
+
+def without_default_ablation_settings(maca):
+    return {k: v for k, v in maca.items()
+            if not (k in DEFAULT_ABLATION_SETTINGS and v == DEFAULT_ABLATION_SETTINGS[k])}
+
+
 class MACAAdapter:
     options = {
         "teacher_checkpoint",
@@ -169,6 +179,7 @@ class MACAAdapter:
         return EPyMARLScorer(critic, config)
 
     def __init__(self, args, scheme, critic, logger, policy_mac=None):
+        args.maca = without_default_ablation_settings(args.maca)
         if not args.common_reward or args.reward_scalarisation != "sum":
             raise ValueError("MACA requires common_reward=True and reward_scalarisation=sum")
         if args.standardise_returns:

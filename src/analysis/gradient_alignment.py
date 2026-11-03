@@ -61,13 +61,24 @@ def unique_parameters(mac):
     return [name for name, _ in named], [p for _, p in named]
 
 
-def taken_log_probs(mac, batch, actions, steps):
-    """[B, T, n] log pi(a_t | h_t) by replaying whole episodes from zero hidden state."""
+def policy_forward(mac, batch, actions, steps, mask=None):
+    """Replay whole episodes from zero hidden state; returns (log pi(a_t|h_t), pi) as [B,T,n], [B,T,n,A].
+
+    Like the learner, masked (padded) steps get pi=1 so NaN probabilities on padding
+    cannot leak into gradients through 0 * NaN.
+    """
     mac.init_hidden(actions.size(0))
-    outs = [mac.forward(batch, t=t) for t in range(steps)]
-    pi = th.stack(outs, dim=1)
+    pi = th.stack([mac.forward(batch, t=t) for t in range(steps)], dim=1)
+    if mask is not None:
+        m = mask if mask.dim() == 3 else mask.unsqueeze(-1).expand(pi.shape[:3])
+        pi = pi.clone()
+        pi[m == 0] = 1.0
     taken = th.gather(pi, dim=3, index=actions[:, :steps].long()).squeeze(3)
-    return th.log(taken + 1e-10)
+    return th.log(taken + 1e-10), pi
+
+
+def taken_log_probs(mac, batch, actions, steps, mask=None):
+    return policy_forward(mac, batch, actions, steps, mask)[0]
 
 
 def accumulate_score_gradient(log_pi, advantages, mask, params, n_episodes, gamma=None):
@@ -132,3 +143,35 @@ def random_derangement(n, rng):
         perm = rng.permutation(n)
         if not np.any(perm == np.arange(n)):
             return perm
+
+
+def ppo_objective(log_pi, pi, advantages, mask, eps_clip, entropy_coef, include_entropy=True):
+    """The learner's masked-mean clipped surrogate (+ entropy) as an ascent objective.
+
+    Old log-probabilities are the detached current ones, so ratio = 1 and clipping is inactive.
+    """
+    ratios = th.exp(log_pi - log_pi.detach())
+    surr = th.min(ratios * advantages, th.clamp(ratios, 1 - eps_clip, 1 + eps_clip) * advantages)
+    if include_entropy:
+        surr = surr + entropy_coef * -th.sum(pi * th.log(pi + 1e-10), dim=-1)
+    return (surr * mask).sum() / mask.sum()
+
+
+def objective_gradient(objective, params):
+    grads = th.autograd.grad(objective, params, allow_unused=True, retain_graph=True)
+    return flatten([th.zeros(p.shape, dtype=th.float64) if g is None else g.detach().double().cpu()
+                    for g, p in zip(grads, params)])
+
+
+def clip_like_learner(vector, max_norm):
+    """``clip_grad_norm_`` applied to one learner batch's full gradient vector."""
+    norm = vector.norm().item()
+    return vector * min(1.0, max_norm / (norm + 1e-6))
+
+
+def nstep_advantages(learner, rewards, mask, target_values, current_values):
+    """Pure copy of ``train_critic_sequential``'s residual (no critic update)."""
+    if learner.args.standardise_returns:
+        raise NotImplementedError("Return standardization needs the saved inverse transform")
+    targets = learner.nstep_returns(rewards, mask, target_values, learner.args.q_nstep)
+    return (targets - current_values) * mask

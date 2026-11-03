@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "description": "Checkpoint gradient alignment of the pinned MACA CF controls against frozen vanilla critics (walkthroughs 111-113).",
+  "controls": "scripts/manifests/credit_signal_controls.json",
+  "teachers": {
+    "lbforaging:Foraging-8x8-2p-2f-coop-v3": {
+      "path": "results/gradient_alignment/teachers/8x8_2p2f_coop__mappo__reward-norm__500k__1seeds_seed1587/teacher.th",
+      "train": {"seed": 1587, "steps": 500000, "time_limit": 50},
+      "note": "Prepared by analyze_checkpoint_gradients.py step 1 when absent; one vanilla seed serves every actor seed."
+    },
+    "lbforaging:Foraging-15x15-4p-3f-v3": {
+      "path": "results/lbf_frozen_true_cf/15x15_4p_3f__mappo+frozen_true_cf_k8_b0p065_r0p7__reward-norm__3m__1seeds__20261103T212239Z_z25wfq5q/teacher.th",
+      "source_budget_steps": 3000000,
+      "note": "Existing completed vanilla MAPPO seed 1587 (Sacred mappo run 6); actual budget 3M, not 500k."
+    }
+  }
+}

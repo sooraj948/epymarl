@@ -41,7 +41,9 @@ def episode_increments(record, beta, clip_limit, standardised):
         raise ValueError(f"Invalid episode length or reward std in episode {record['episode']}")
     scale = float(record["running_scale"])
     cf = np.asarray(record["normalized_credit"], dtype=np.float64)
-    direct = np.clip(float(record["factual_score"]) / max(1e-8, scale), -clip_limit, clip_limit)
+    direct = float(record["factual_score"]) / max(1e-8, scale)
+    if clip_limit is not None:
+        direct = float(np.clip(direct, -clip_limit, clip_limit))
     factor = fraction / (length * sigma)
     return factor * cf, factor * np.full_like(cf, direct), length
 
@@ -90,7 +92,7 @@ def calibrate_task(task, spec, clip_limit, verify_hashes=True):
             "reduction_only_binds": bool(math.isfinite(k) and k > 1),
             "cf_signal_measurable": ms_cf > 0, "rms_cf": math.sqrt(ms_cf), "rms_direct": math.sqrt(ms_direct),
             "convention": "unit-beta-cap increments f_e*credit_norm/(T_e*sigma_e); transition-weighted within seed, "
-                          "seeds averaged equally; direct = clip(S_factual / M_CF)",
+                          "seeds averaged equally; direct = S_factual / M_CF, clipped only if the CF path clips",
             "clip_limit": clip_limit, "seeds": seeds}
 
 
@@ -100,7 +102,8 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, help="calibration JSON (default: print only)")
     args = parser.parse_args(argv)
     manifest = json.loads(args.manifest.read_text())
-    results = {task: calibrate_task(task, spec, float(manifest["clip_limit"]))
+    clip = manifest.get("clip_limit")
+    results = {task: calibrate_task(task, spec, None if clip is None else float(clip))
                for task, spec in manifest["tasks"].items()}
     payload = {"schema_version": 1, "manifest": str(args.manifest.resolve()),
                "manifest_sha256": sha256(args.manifest.read_bytes()).hexdigest(), "tasks": results}

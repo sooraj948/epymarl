@@ -1,29 +1,99 @@
 {
   "schema_version": 1,
   "description": "Pinned per-task MACA controls for the factual-score and shuffled-CF ablations (walkthrough 111).",
-  "clip_limit": 1.0,
+  "clip_limit": null,
+  "clip_note": "MACAAdapter builds CounterfactualRewardShaper(clip_val=None): CF credit is never clipped, so the direct score is not clipped either.",
   "tasks": {
     "lbforaging:Foraging-8x8-2p-2f-coop-v3": {
       "short": "8x8_2p2f_coop",
       "control": "splice negative mean GAE, no-level representation, failure-only shaping, environment normalization",
       "beta": 0.08,
       "runs": [
-        {"sacred": "results/sacred/maca_mappo/lbforaging:Foraging-8x8-2p-2f-coop-v3/13", "seed": 1587, "ledger_sha256": "bb38ecca1d6c9b21f95a659164088c94302acfabee1ea56043f308db0848928d"},
-        {"sacred": "results/sacred/maca_mappo/lbforaging:Foraging-8x8-2p-2f-coop-v3/14", "seed": 2398, "ledger_sha256": "c3469d4ca8abc8628ceac7b0e368bd1b05c8dc063c57c912c9b369d92df4b3b3"},
-        {"sacred": "results/sacred/maca_mappo/lbforaging:Foraging-8x8-2p-2f-coop-v3/15", "seed": 3370, "ledger_sha256": "5560a79c5561d6b827c1c1068f5b0930c1fe053e89f80d493abf3a3ee24a8c85"},
-        {"sacred": "results/sacred/maca_mappo/lbforaging:Foraging-8x8-2p-2f-coop-v3/16", "seed": 2875, "ledger_sha256": "ab579c7f799acd240cb84836bd3f8285f98c061657459b1b38847a673ad9ee70"}
-      ]
+        {
+          "sacred": "results/sacred/maca_mappo/lbforaging:Foraging-8x8-2p-2f-coop-v3/13",
+          "seed": 1587,
+          "ledger_sha256": "bb38ecca1d6c9b21f95a659164088c94302acfabee1ea56043f308db0848928d"
+        },
+        {
+          "sacred": "results/sacred/maca_mappo/lbforaging:Foraging-8x8-2p-2f-coop-v3/14",
+          "seed": 2398,
+          "ledger_sha256": "c3469d4ca8abc8628ceac7b0e368bd1b05c8dc063c57c912c9b369d92df4b3b3"
+        },
+        {
+          "sacred": "results/sacred/maca_mappo/lbforaging:Foraging-8x8-2p-2f-coop-v3/15",
+          "seed": 3370,
+          "ledger_sha256": "5560a79c5561d6b827c1c1068f5b0930c1fe053e89f80d493abf3a3ee24a8c85"
+        },
+        {
+          "sacred": "results/sacred/maca_mappo/lbforaging:Foraging-8x8-2p-2f-coop-v3/16",
+          "seed": 2875,
+          "ledger_sha256": "ab579c7f799acd240cb84836bd3f8285f98c061657459b1b38847a673ad9ee70"
+        }
+      ],
+      "control_commands": "results/shared_suite/20261025T224414Z_wwvf5p9f/commands.json",
+      "control_method": "maca_beta_0p08",
+      "budget_steps": 2000000,
+      "legacy_overrides": {
+        "maca.occupancy_level_input": false
+      },
+      "vanilla_runs": [
+        "results/sacred/mappo/lbforaging:Foraging-8x8-2p-2f-coop-v3/5",
+        "results/sacred/mappo/lbforaging:Foraging-8x8-2p-2f-coop-v3/6",
+        "results/sacred/mappo/lbforaging:Foraging-8x8-2p-2f-coop-v3/7",
+        "results/sacred/mappo/lbforaging:Foraging-8x8-2p-2f-coop-v3/8"
+      ],
+      "auc_windows": [
+        2000000,
+        500000
+      ],
+      "rerun_save_interval": 25000
     },
     "lbforaging:Foraging-15x15-4p-3f-v3": {
       "short": "15x15_4p3f",
       "control": "splice mean V, trajectory-return sign switch, level inputs, nonperfect shaping, environment normalization",
       "beta": 0.05,
       "runs": [
-        {"sacred": "results/sacred/maca_mappo/lbforaging:Foraging-15x15-4p-3f-v3/81", "seed": 2398, "ledger_sha256": "1cf991d48c2635d9e3f57f846ceb6b188316f0c26d1ca326eadf1ffa4d8ea021"},
-        {"sacred": "results/sacred/maca_mappo/lbforaging:Foraging-15x15-4p-3f-v3/83", "seed": 2875, "ledger_sha256": "a0a7841cdb69e224eccb6a92363ac5de4963858eceabd38b9c6f81314ff48e2e"},
-        {"sacred": "results/sacred/maca_mappo/lbforaging:Foraging-15x15-4p-3f-v3/84", "seed": 3370, "ledger_sha256": "52f50fa8469ed4e58b14ba4e1168b887366109aa41ae44c73fc3001463b21f9b"},
-        {"sacred": "results/sacred/maca_mappo/lbforaging:Foraging-15x15-4p-3f-v3/88", "seed": 1587, "ledger_sha256": "4c868f7b80566597aac8f97de6858f3fb078ae989c69400be303560034c2f4d9"}
-      ]
+        {
+          "sacred": "results/sacred/maca_mappo/lbforaging:Foraging-15x15-4p-3f-v3/81",
+          "seed": 2398,
+          "ledger_sha256": "1cf991d48c2635d9e3f57f846ceb6b188316f0c26d1ca326eadf1ffa4d8ea021"
+        },
+        {
+          "sacred": "results/sacred/maca_mappo/lbforaging:Foraging-15x15-4p-3f-v3/83",
+          "seed": 2875,
+          "ledger_sha256": "a0a7841cdb69e224eccb6a92363ac5de4963858eceabd38b9c6f81314ff48e2e"
+        },
+        {
+          "sacred": "results/sacred/maca_mappo/lbforaging:Foraging-15x15-4p-3f-v3/84",
+          "seed": 3370,
+          "ledger_sha256": "52f50fa8469ed4e58b14ba4e1168b887366109aa41ae44c73fc3001463b21f9b"
+        },
+        {
+          "sacred": "results/sacred/maca_mappo/lbforaging:Foraging-15x15-4p-3f-v3/88",
+          "seed": 1587,
+          "ledger_sha256": "4c868f7b80566597aac8f97de6858f3fb078ae989c69400be303560034c2f4d9"
+        }
+      ],
+      "control_commands": "results/lbf_15x15_score_sweep/15x15_4p_3f__13variants-beta-ramp-truecf__reward-norm__3m__4seeds__20261029T230725Z_x7wjcqma/commands.json",
+      "control_method": "e01_splice_signed_v_b0p05_r0p35",
+      "budget_steps": 3000000,
+      "legacy_overrides": {},
+      "vanilla_runs": [
+        "results/sacred/mappo/lbforaging:Foraging-15x15-4p-3f-v3/1",
+        "results/sacred/mappo/lbforaging:Foraging-15x15-4p-3f-v3/2",
+        "results/sacred/mappo/lbforaging:Foraging-15x15-4p-3f-v3/3",
+        "results/sacred/mappo/lbforaging:Foraging-15x15-4p-3f-v3/4"
+      ],
+      "auc_windows": [
+        3000000,
+        1000000
+      ],
+      "rerun_save_interval": 100000
     }
+  },
+  "notes": {
+    "legacy_overrides": "Reproduce the control's recorded MACA representation under current code (8x8 control predates level inputs).",
+    "auc_windows": "Common-support evaluation AUC windows; the shorter one covers the phase where shaping is active.",
+    "rerun_save_interval": "Checkpoint spacing for --rerun-control (checkpoint_retention=all) so gradient analysis has a time course."
   }
 }

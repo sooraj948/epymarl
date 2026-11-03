@@ -34,8 +34,11 @@ class MACAPPOLearner(PPOLearner):
         self.shaped_rewards = None
         self._preparation_seconds = 0.0
         if beta > 0:
-            from modules.maca_adapter import MACAAdapter
-            self.adapter = MACAAdapter(args, scheme, self.critic, logger, policy_mac=self.mac)
+            from modules.maca_signal_adapter import adapter_class, opt_in_settings
+            # Default-valued ablation keys are dropped, so default runs keep the original
+            # adapter and settings; signal ablations opt in with non-default values.
+            args.maca = opt_in_settings(args.maca)
+            self.adapter = adapter_class(args.maca)(args, scheme, self.critic, logger, policy_mac=self.mac)
         teacher_path = args.maca.get("teacher_checkpoint", "")
         if teacher_path:
             if self.adapter is None:

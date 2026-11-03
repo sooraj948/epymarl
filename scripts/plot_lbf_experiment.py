@@ -40,7 +40,8 @@ def plot_experiment(stage, cohorts, output, limit=None):
                             "label": config["label"], "metrics_sha256": hashlib.sha256(metrics_path.read_bytes()).hexdigest()})
     ignored = {"learner", "maca", "name", "label", "local_results_path", "t_max",
                "test_nepisode", "test_interval", "log_interval", "runner_log_interval",
-               "learner_log_interval", "save_model"}
+               "learner_log_interval", "save_model", "save_model_interval", "checkpoint_retention",
+               "use_cuda"}  # device and checkpoint bookkeeping do not define the algorithm
     for seed in seeds:
         reference = {k: v for k, v in runs["mappo", seed]["config"].items() if k not in ignored}
         for method in cohorts:
