@@ -106,6 +106,29 @@ def prepare_teacher(env, spec, dry_run=False):
 
 # ---------------------------------------------------------------- step 2: checkpoints
 
+def rerun_control_runs(campaign, tasks):
+    """Replace pinned control runs by a campaign's completed cf_control_rerun runs."""
+    from run_lbf_level_experiments import completed_runs
+    from experiment_paths import settings_for
+    plan = json.loads((campaign / "experiment_plan.json").read_text())
+    out = {}
+    for env, spec in tasks.items():
+        jobs = [j for j in plan["jobs"] if j["task"] == env and j["method"] == "cf_control_rerun"]
+        if not jobs:
+            continue
+        runs = []
+        for job in jobs:
+            found = completed_runs(env, "maca_mappo", [job["seed"]], planned={job["seed"]: settings_for(job)["name"]},
+                                   required=False, minimum_budget=job["budget_steps"])
+            if job["seed"] not in found:
+                raise RuntimeError(f"Rerun control seed {job['seed']} for {env} has not completed")
+            runs.append({"seed": job["seed"], "sacred": str(Path(found[job["seed"]]).relative_to(ROOT))})
+        out[env] = {**spec, "runs": runs}
+    if not out:
+        raise ValueError(f"{campaign} has no cf_control_rerun jobs (launch the ablations with --rerun-control)")
+    return out
+
+
 def discover_checkpoints(sacred, seed):
     config = json.loads((ROOT / sacred / "config.json").read_text())
     if int(config["seed"]) != int(seed):
@@ -125,6 +148,8 @@ def settings_key(settings):
 
 def analyse_one(env, run, checkpoint, teacher_path, settings, workdir):
     sys.path.insert(0, str(ROOT / "src"))
+    import torch
+    torch.set_num_threads(1)  # parallel workers must not oversubscribe cores
     from analysis import checkpoint_stack as cs
     from analysis.checkpoint_analysis import analyse_checkpoint, load_reference_teacher
     hashes = cs.checkpoint_hashes(checkpoint)
@@ -227,8 +252,11 @@ def main(argv=None):
     parser.add_argument("--norm-guard", type=float, default=1e-12)
     parser.add_argument("--time-weight", choices=("none", "discounted"), default="none")
     parser.add_argument("--output", type=Path, help="existing analysis directory to (re)write")
+    parser.add_argument("--control-campaign", type=Path,
+                        help="analyse the cf_control_rerun runs of this ablation campaign instead of the pinned controls")
     parser.add_argument("--prepare-only", action="store_true", help="only prepare missing teachers")
     parser.add_argument("--smoke", action="store_true", help="tiny non-scientific run (40/20 episodes, final checkpoints)")
+    parser.add_argument("--workers", type=int, default=8, help="checkpoints analysed in parallel processes")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if args.smoke:
@@ -238,6 +266,10 @@ def main(argv=None):
     wanted = None if not args.tasks else {t if t in SHORT else next(k for k, v in SHORT.items() if v == t)
                                           for t in args.tasks}
     tasks = {env: spec for env, spec in controls["tasks"].items() if wanted is None or env in wanted}
+    source = "pinned-controls"
+    if args.control_campaign:
+        tasks = rerun_control_runs(args.control_campaign.resolve(), tasks)
+        source = "rerun-controls"
 
     # Step 1: frozen vanilla critics.
     teachers = {env: prepare_teacher(env, manifest["teachers"][env], args.dry_run) for env in tasks}
@@ -263,7 +295,7 @@ def main(argv=None):
                 "time_weight": args.time_weight, "smoke": args.smoke}
     n_seeds = len({(e, r["seed"]) for e, r, _ in plan})
     task_text = "+".join(SHORT[e] for e in tasks)
-    description = (f"{task_text}__maca-cf-controls__grad-align-{'smoke' if args.smoke else 'full'}__"
+    description = (f"{task_text}__maca-cf-{source}__grad-align-{'smoke' if args.smoke else 'full'}__"
                    f"ref{args.reference_episodes}-int{args.intrinsic_episodes}__{n_seeds}seeds")
     output = args.output.resolve() if args.output else create_run_directory(
         ROOT / "results/gradient_alignment", description, args.dry_run)
@@ -273,10 +305,20 @@ def main(argv=None):
     for item in unavailable:
         print(f"  [coverage] {SHORT[item['task']]} seed {item['actor_seed']}: only {item['available_steps']}")
     if args.dry_run:
-        return
+        return output
     output.mkdir(parents=True, exist_ok=True)
     workdir = output / "stacks"
-    results = [analyse_one(env, run, c, teachers[env], settings, workdir) for env, run, c in plan]
+    if args.workers <= 1:
+        results = [analyse_one(env, run, c, teachers[env], settings, workdir) for env, run, c in plan]
+    else:
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(args.workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            futures = [pool.submit(analyse_one, env, run, c, teachers[env], settings, workdir) for env, run, c in plan]
+            results = []
+            for (env, run, c), future in zip(plan, futures):
+                results.append(future.result())
+                print(f"[done] {SHORT[env]} seed {run['seed']} step {c.name} ({len(results)}/{len(plan)})", flush=True)
     shutil.rmtree(workdir, ignore_errors=True)
 
     rows = [r for res in results for r in res["rows"]]
@@ -299,7 +341,8 @@ def main(argv=None):
         "analysis_version": ANALYSIS_VERSION, "git_commit": git("rev-parse", "HEAD"),
         "git_dirty": bool(git("status", "--porcelain")), "python": platform.python_version(),
         "torch": torch.__version__, "numpy": numpy.__version__, "device": "cpu",
-        "unavailable_stages": unavailable,
+        "unavailable_stages": unavailable, "control_source": source,
+        "control_campaign": str(args.control_campaign.resolve()) if args.control_campaign else None,
         "conventions": {
             "gradient": "ascent; g(A)=N^-1 sum_e sum_{i,t valid} grad log pi * A; unique actor parameters",
             "units": "raw environment rewards (team sum)",
@@ -322,6 +365,7 @@ def main(argv=None):
     from plot_gradient_alignment import plot_analysis
     plot_analysis(output)
     print(f"Wrote {output}", flush=True)
+    return output
 
 
 if __name__ == "__main__":

@@ -45,6 +45,12 @@
    - Exact-settings reuse, then plots and evaluation AUC (full window plus an early window: 500k for 8×8, 1M for 15×15) with paired seed deltas versus CF and vanilla, plus exact sign-flip p-values.
    - `plot_lbf_experiment.py` now ignores `use_cuda`, `save_model_interval` and `checkpoint_retention` in its config-equality check. The 8×8 vanilla seed-1587 run is the only complete 2M one, and it used CUDA.
 
+8. **Single campaign entry point** (`scripts/run_gradient_ablation_campaign.py`, `--tmux` supported).
+   - Step A (existing-checkpoint analysis, which first trains the 8×8 teacher if missing) runs alongside step B (ablations plus CF control rerun).
+   - Step C then analyses the rerun's full checkpoint history via `analyze_checkpoint_gradients.py --control-campaign`.
+   - Checkpoint analyses run in parallel processes (`--workers`, default 8, one torch thread each). Rollouts are seed-identical to serial runs; cosines agree to ~1e-8 because summation order differs.
+9. **Disk for the rerun's retained checkpoints: ~24 GB.** About 75% of each `maca_state.th` is the 1,000-episode mixer replay buffer (89 of 118 MB on 15×15). Seven checkpoints per seed at the 100k grid on 15×15, ~82 per seed at the 25k grid on 8×8.
+
 ## Coverage limitations (unchanged)
 
 Existing artifacts hold only 3M checkpoints (15×15) and 1.8M/1.9M (8×8). On 8×8, 300 sampled episodes at 1.9M produced 0 scored episodes, so the 8×8 shaping gradient there is exactly zero (reported as undefined). A meaningful 8×8 time course needs `--rerun-control`.
@@ -64,6 +70,7 @@ Existing artifacts hold only 3M checkpoints (15×15) and 1.8M/1.9M (8×8). On 8�
 ## Commands (not launched)
 
 ```bash
+../.TPCA/bin/python scripts/run_gradient_ablation_campaign.py --tmux     # everything (A, B, C)
 ../.TPCA/bin/python scripts/analyze_checkpoint_gradients.py            # trains 8x8 teacher first if missing
 ../.TPCA/bin/python scripts/analyze_checkpoint_gradients.py --prepare-only
 ../.TPCA/bin/python scripts/plot_gradient_alignment.py --analysis results/gradient_alignment/<dir>

@@ -230,7 +230,7 @@ def main(argv=None):
     if args.dry_run:
         for job in jobs:
             print(shlex.join(job["command"]))
-        return
+        return output
     from run_comparison import Job, run_pool
     from run_lbf_level_experiments import completed_runs
     with (output / ".campaign.lock").open("w") as lock:
@@ -264,6 +264,7 @@ def main(argv=None):
         (output / "auc_overview.json").write_text(json.dumps(summaries, indent=2, default=float) + "\n")
         (output / "campaign_status.json").write_text('{"status": "completed"}\n')
         print(f"Completed: {output}", flush=True)
+    return output
 
 
 if __name__ == "__main__":
