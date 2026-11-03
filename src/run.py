@@ -1,5 +1,6 @@
 import datetime
 import os
+from pathlib import Path
 from os.path import dirname, abspath
 import pprint
 import shutil
@@ -109,6 +110,12 @@ def save_checkpoint(args, learner, logger, timestep):
     logger.console_logger.info("Saving {} model at timestep {} in {}".format(
         "retained" if keep else "latest", timestep, directory))
     saved = save_latest_checkpoint(learner.save_models, directory, timestep, keep_previous=keep)
+    slim = getattr(learner, "slim_checkpoint", None)
+    if keep and slim is not None:
+        # Only the newest snapshot must stay resumable; older ones keep what analysis needs.
+        for previous in Path(directory).iterdir():
+            if previous.name.isdigit() and previous.is_dir() and previous != saved:
+                slim(previous)
     if args.use_wandb and args.wandb_save_model:
         mirror = os.path.join(logger.wandb.dir, "models", args.unique_token)
         save_latest_checkpoint(lambda destination: shutil.copytree(saved, destination, dirs_exist_ok=True),

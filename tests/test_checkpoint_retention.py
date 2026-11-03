@@ -172,3 +172,53 @@ def test_checkpoint_retention_defaults_to_latest_and_rejects_unknown_modes():
     assert training.checkpoint_retention(SimpleNamespace(checkpoint_retention="all")) == "all"
     with pytest.raises(ValueError, match="latest or all"):
         training.checkpoint_retention(SimpleNamespace(checkpoint_retention="some"))
+
+
+def test_full_retention_slims_only_older_snapshots(tmp_path):
+    slimmed = []
+
+    class FakeLearner:
+        def save_models(self, directory):
+            (Path(directory) / "maca_state.th").write_text("full")
+
+        def slim_checkpoint(self, directory):
+            slimmed.append(Path(directory).name)
+
+    args = SimpleNamespace(local_results_path=str(tmp_path), unique_token="run", use_wandb=False,
+                           checkpoint_retention="all")
+    logger = SimpleNamespace(console_logger=SimpleNamespace(info=lambda *a: None))
+    for step in (0, 100, 200):
+        training.save_checkpoint(args, FakeLearner(), logger, step)
+    assert sorted(set(slimmed)) == ["0", "100"]  # the newest stays complete and resumable
+    args.checkpoint_retention = "latest"
+    slimmed.clear()
+    training.save_checkpoint(args, FakeLearner(), logger, 300)
+    assert slimmed == []
+
+
+def test_slim_snapshot_keeps_analysis_state_and_refuses_training_resume(tmp_path):
+    import torch
+    from learners.maca_ppo_learner import SLIM_MARKER, slim_checkpoint
+    from test_maca_integration import arguments, rollout_batch, learner
+    args = arguments(tmp_path, token="slim", shared=True)
+    batch = rollout_batch(args)
+    model = learner(args, batch)
+    for step in range(26):
+        model.adapter.prepare(batch, step)
+    checkpoint = tmp_path / "ckpt"
+    checkpoint.mkdir()
+    model.save_models(checkpoint)
+    assert slim_checkpoint(checkpoint) and (checkpoint / SLIM_MARKER).exists()
+    assert not slim_checkpoint(checkpoint)  # idempotent
+    fresh = learner(arguments(tmp_path, token="resume", shared=True), batch)
+    with pytest.raises(ValueError, match="cannot resume training"):
+        fresh.load_models(checkpoint)
+    analysis = learner(arguments(tmp_path, token="analysis", shared=True), batch)
+    analysis.allow_slim_checkpoint = True
+    analysis.load_models(checkpoint)
+    a, b = analysis.adapter.pipeline, model.adapter.pipeline
+    assert len(a.buffer.win_buffer) == len(b.buffer.win_buffer)
+    assert len(a.buffer.loss_buffer) == len(b.buffer.loss_buffer)
+    assert a.shaper.running_max_abs == b.shaper.running_max_abs and a.fit_version == b.fit_version
+    for x, y in zip(a.reducer.net.state_dict().values(), b.reducer.net.state_dict().values()):
+        assert torch.equal(x, y)

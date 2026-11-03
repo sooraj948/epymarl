@@ -49,7 +49,12 @@
    - Step A (existing-checkpoint analysis, which first trains the 8×8 teacher if missing) runs alongside step B (ablations plus CF control rerun).
    - Step C then analyses the rerun's full checkpoint history via `analyze_checkpoint_gradients.py --control-campaign`.
    - Checkpoint analyses run in parallel processes (`--workers`, default 8, one torch thread each). Rollouts are seed-identical to serial runs; cosines agree to ~1e-8 because summation order differs.
-9. **Disk for the rerun's retained checkpoints: ~24 GB.** About 75% of each `maca_state.th` is the 1,000-episode mixer replay buffer (89 of 118 MB on 15×15). Seven checkpoints per seed at the 100k grid on 15×15, ~82 per seed at the 25k grid on 8×8.
+9. **Retained snapshots are slim: ~2.3 GB for the rerun instead of ~24 GB.**
+   - Models are stored, not just logs, because Experiment 1 differentiates the policy at each stage and recomputes shaping on fresh episodes. That needs the actor weights, critics, mixer, donor bank and credit scale at that moment.
+   - About 75% of each `maca_state.th` is the mixer's 1,000-episode replay buffer (89 of 118 MB on 15×15), which only refitting uses.
+   - With `checkpoint_retention=all`, each older snapshot is atomically rewritten as an analysis-only one when a newer checkpoint is published. The buffer is replaced by its episode counts, and the shaper's `_X_win` and last-diagnostics caches are dropped. The newest checkpoint stays complete and resumable.
+   - Size per snapshot: 115 → 6 MB (15×15), 28 → 3 MB (8×8).
+   - Slim snapshots carry an `ANALYSIS_SNAPSHOT` marker and are refused for training resumes. Analysis on a slim 15×15 snapshot is bit-identical to the full one.
 
 ## Coverage limitations (unchanged)
 

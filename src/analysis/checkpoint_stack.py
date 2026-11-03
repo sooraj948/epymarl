@@ -162,11 +162,13 @@ def load_checkpoint(config, checkpoint_dir, workdir, env_seed, batch_size_run=No
     recorded = recorded_maca_config(checkpoint_dir)
     if recorded is None:
         stack = build_stack(config, workdir, env_seed, batch_size_run)
+        stack.learner.allow_slim_checkpoint = True  # analysis never trains
         stack.learner.load_models(str(checkpoint_dir))
         stack.legacy_fields = {}
     else:
         with checkpoint_representation(recorded) as complete:
             stack = build_stack(config, workdir, env_seed, batch_size_run)
+            stack.learner.allow_slim_checkpoint = True  # analysis never trains
             stack.learner.load_models(str(checkpoint_dir))
         stack.legacy_fields = {k: complete[k] for k in LEGACY_MACA_DEFAULTS if k not in recorded}
     stack.checkpoint_dir = Path(checkpoint_dir)

@@ -11,7 +11,9 @@ local W&B model mirrors. No additional launcher flag is required; save intervals
 still control the frequency of recovery snapshots. Plots, metrics, logs and
 credit histories are independent of checkpoint retention. Set
 `checkpoint_retention=all` to keep every snapshot plus the untrained step-0
-model (for time-course analyses); the default `latest` is unchanged.
+model (for time-course analyses); the default `latest` is unchanged. MACA runs then
+slim older snapshots to analysis-only ones (no mixer replay buffer, ~5% of the size);
+only the newest checkpoint stays resumable.
 
 Run the commands below from the repository root. Shell wrappers choose `../.TPCA/bin/python` unless `MACA_PYTHON` is set. They also work when invoked by absolute path from another directory.
 

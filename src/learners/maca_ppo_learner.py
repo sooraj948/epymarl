@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from hashlib import sha256
+import os
 import time
 
 import torch
@@ -9,7 +10,45 @@ import torch
 from .ppo_learner import PPOLearner
 
 
+SLIM_MARKER = "ANALYSIS_SNAPSHOT"
+# Large training-only caches that analysis never reads (mixer refits and baseline updates).
+SLIM_SHAPER_KEYS = ("_X_win", "last_reward_diagnostics")
+
+
+class SlimEpisodeBuffer:
+    """Episode counts of the mixer replay buffer, without the stored episodes."""
+
+    def __init__(self, buffer):
+        self.win_buffer = [None] * len(buffer.win_buffer)
+        self.loss_buffer = [None] * len(buffer.loss_buffer)
+
+
+def slim_checkpoint(directory):
+    """Turn an older retained snapshot into an analysis-only one (actor, critics, mixer, donors, scale kept).
+
+    Atomic: the slim state replaces the full one in a single rename, then the marker is written.
+    """
+    directory = Path(directory)
+    path = directory / "maca_state.th"
+    if (directory / SLIM_MARKER).exists() or not path.exists():
+        return False
+    state = torch.load(path, map_location="cpu", weights_only=False)
+    adapter = state.get("adapter")
+    if adapter is not None:
+        adapter["buffer"] = SlimEpisodeBuffer(adapter["buffer"])
+        adapter["shaper"] = {k: (None if k in SLIM_SHAPER_KEYS else v) for k, v in adapter["shaper"].items()}
+    state["slim"] = True
+    tmp = path.with_name(path.name + ".tmp")
+    torch.save(state, tmp)
+    os.replace(tmp, path)
+    (directory / SLIM_MARKER).write_text("Analysis-only snapshot: mixer replay buffer removed; not resumable.\n")
+    return True
+
+
 class MACAPPOLearner(PPOLearner):
+    slim_checkpoint = staticmethod(slim_checkpoint)
+    allow_slim_checkpoint = False  # analysis sets True; training never resumes from a slim snapshot
+
     @staticmethod
     def extend_scheme(args, scheme):
         from maca.config import MACAConfig, has_limited_sight
@@ -120,6 +159,8 @@ class MACAPPOLearner(PPOLearner):
         super().load_models(path)
         self.old_mac.load_state(self.mac)
         state = torch.load(Path(path) / "maca_state.th", map_location="cpu", weights_only=False)
+        if state.get("slim") and not self.allow_slim_checkpoint:
+            raise ValueError("Analysis-only snapshot (no replay buffer) cannot resume training; use the latest checkpoint")
         if state.get("teacher_sha256") != self.teacher_sha256:
             raise ValueError("MACA checkpoint frozen teacher does not match this run")
         if state.get("reward_standardization", "environment") != self.reward_standardization:
