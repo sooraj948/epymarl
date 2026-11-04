@@ -295,7 +295,7 @@ def main(argv=None):
     rows = [r for res in results for r in res["rows"]]
     write_csv(output / "alignment.csv", rows)
     write_csv(output / "reference_splits.csv", [r for res in results for r in res["splits"]])
-    write_csv(output / "reference_splits_agents.csv", [r for res in results for r in res["agent_splits"]])
+    write_csv(output / "reference_splits_agents.csv", [r for res in results for r in res.get("agent_splits", [])])
     write_csv(output / "episode_metrics.csv", [r for res in results for r in res["episodes"]])
     write_csv(output / "aggregate.csv", aggregate(rows))
     validation = {

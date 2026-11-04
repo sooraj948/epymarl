@@ -334,8 +334,10 @@ def plot_per_agent(directory, all_rows, tasks, threshold, note, plt, figures):
             if i == 0:
                 top.set_ylabel("cos(agent's g_env, agent's shaping g_Δ)")
                 bottom.set_ylabel("mean applied shaping credit (signed)")
-        fig.text(0.01, 0.005, note.split(";")[0].replace("Reliable-reference checkpoints only", "Per-agent reference reliable")
-                 + f"). Top: thin = seeds (gaps = unreliable for that agent), bold/band = mean and 95% bootstrap over ≥2 seeds. "
+        counts = ", ".join(f"agent {i}: {sum(reliable(r) for r in rows if int(r['agent']) == i)} of "
+                           f"{sum(1 for r in rows if int(r['agent']) == i)}" for i in range(n_agents))
+        fig.text(0.01, 0.005, f"Checkpoints with a reliable per-agent reference (median half-split cosine ≥ {threshold:g}) — {counts}.\n"
+                 "Top: thin = seeds (gaps = unreliable for that agent), bold/band = mean and 95% bootstrap over ≥2 seeds. "
                  "Bottom: mean over the intrinsic pool of beta × normalized credit; thin = seeds, bold = mean across seeds.",
                  fontsize=8, color="#374151", wrap=True)
         fig.tight_layout(rect=(0, 0.04, 1, 1))
