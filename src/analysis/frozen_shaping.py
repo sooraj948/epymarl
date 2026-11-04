@@ -31,8 +31,18 @@ def check_supported(adapter):
         raise NotImplementedError("Action-replay / reset-oracle mixer CF is not supported")
     if getattr(p, "intrinsic_signal", "cf_credit") != "cf_credit":
         raise NotImplementedError("Frozen inference analyses CF-credit controls only")
-    if p.shaper._loss_trajs is None:
+    if donor_trajectories(p) is None:
         raise ValueError("Checkpoint has no donor trajectories")
+
+
+def donor_trajectories(pipeline):
+    """Donor bank training would use: the shaper's list once set, else the pipeline's random bank.
+
+    Training assigns ``shaper._loss_trajs`` only on its first ``process`` call, so a step-0
+    snapshot has it unset although the identical bank is already loaded on the pipeline.
+    """
+    donors = pipeline.shaper._loss_trajs
+    return donors if donors is not None else pipeline.random_donor_trajectories
 
 
 def episode_inputs(adapter, batch, b):
@@ -96,7 +106,7 @@ class FrozenCredit:
         signatures = p.encoder.encode_per_agent(trajectories, c.n_agents, c)
         goal = occupancy_goal_context(states, final_state, c)
         joint = np.concatenate([*signatures, goal])
-        donors = p.shaper._loss_trajs
+        donors = donor_trajectories(p)
         indices = self.rng.choice(len(donors), size=min(c.n_samples, len(donors)), replace=False)
         cf = [np.concatenate([p.shaper._construct_counterfactual_signature_for_loss_idx(
                   trajectories, ego, idx, p.encoder, c, agent_signatures=signatures), goal])

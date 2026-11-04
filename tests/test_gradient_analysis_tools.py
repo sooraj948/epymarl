@@ -103,3 +103,19 @@ def test_cumulative_v_manifest_pins_best_cohort_and_matches_its_ledgers():
     settings = ablations.settings_for(controls[1587])
     assert settings["maca.score_kind"] == "cumulative_value_mean" and settings["maca.counterfactual_mode"] == "splice"
     assert settings["maca.return_sign_switch"] == "False" and settings["maca.shape_nonperfect"] == "True"
+
+
+def test_step_zero_snapshot_uses_the_loaded_random_donor_bank():
+    config = SimpleNamespace(env_name="lbforaging:Foraging-8x8-2p-2f-coop-v3", occupancy_goal_input=True,
+                             terminal_goal_input=False)
+    bank = [["donor"]]
+    pipeline = SimpleNamespace(mixer=True, action_replay_mixer_cf=False, reset_oracle_mixer_cf=False,
+                               shaper=SimpleNamespace(_loss_trajs=None), random_donor_trajectories=bank)
+    adapter = SimpleNamespace(limited_sight=False, config=config, pipeline=pipeline)
+    frozen_shaping.check_supported(adapter)  # step 0: shaper list unset, bank present
+    assert frozen_shaping.donor_trajectories(pipeline) is bank
+    pipeline.shaper._loss_trajs = [["set"]]
+    assert frozen_shaping.donor_trajectories(pipeline) == [["set"]]
+    pipeline.shaper._loss_trajs, pipeline.random_donor_trajectories = None, None
+    with pytest.raises(ValueError, match="no donor trajectories"):
+        frozen_shaping.check_supported(adapter)
