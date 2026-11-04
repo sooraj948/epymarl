@@ -29,6 +29,7 @@ CACHE = ROOT / "results/gradient_alignment/cache"
 SHORT = {"lbforaging:Foraging-8x8-2p-2f-coop-v3": "8x8_2p2f_coop",
          "lbforaging:Foraging-15x15-4p-3f-v3": "15x15_4p3f"}
 ANALYSIS_VERSION = 1
+from plot_gradient_alignment import aggregate, plot_analysis, write_csv  # noqa: E402,F401
 
 
 def load_manifest(path):
@@ -195,43 +196,6 @@ def analyse_one(env, run, checkpoint, teacher_path, settings, workdir):
 
 # ---------------------------------------------------------------- step 3: outputs
 
-def write_csv(path, rows):
-    rows = list(rows)
-    if not rows:
-        path.write_text("")
-        return
-    fields = list(dict.fromkeys(k for r in rows for k in r))
-    with path.open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def aggregate(rows, n_boot=10000, seed=0):
-    """Per task/step/definition mean cosine with a whole-seed bootstrap CI."""
-    import numpy as np
-    rng = np.random.default_rng(seed)
-    groups = {}
-    for r in rows:
-        groups.setdefault((r["task"], r["step_bin"], r["definition"]), []).append(r)
-    out = []
-    for (task, step, definition), members in sorted(groups.items()):
-        values = np.asarray([m["cosine"] for m in members if isinstance(m["cosine"], float) and math.isfinite(m["cosine"])])
-        row = {"task": task, "step_bin": step, "definition": definition,
-               "actual_steps": ";".join(str(m["training_step"]) for m in members),
-               "seeds": len(members), "valid_seeds": len(values),
-               "undefined_seeds": len(members) - len(values),
-               "mean_cosine": float(values.mean()) if len(values) else float("nan"),
-               "ci_low": float("nan"), "ci_high": float("nan"),
-               "mean_self_cosine": float(np.nanmean([m["self_cosine"] for m in members])),
-               "actor_seeds": ";".join(str(m["actor_seed"]) for m in members)}
-        if len(values) > 1:
-            boots = rng.choice(values, size=(n_boot, len(values)), replace=True).mean(axis=1)
-            row["ci_low"], row["ci_high"] = map(float, np.percentile(boots, [2.5, 97.5]))
-        out.append(row)
-    return out
-
-
 def git(*command):
     try:
         return subprocess.check_output(["git", "-C", str(ROOT), *command], text=True).strip()
@@ -362,7 +326,6 @@ def main(argv=None):
                      "policy_reward_coordinates": res["summary"]["policy_reward_coordinates"]} for res in results],
     }
     (output / "manifest.json").write_text(json.dumps(manifest_out, indent=2, default=float) + "\n")
-    from plot_gradient_alignment import plot_analysis
     plot_analysis(output)
     print(f"Wrote {output}", flush=True)
     return output
