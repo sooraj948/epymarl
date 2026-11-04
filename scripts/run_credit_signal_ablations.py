@@ -104,7 +104,7 @@ def plan_jobs(manifest, calibration, output, campaign, args):
             for seed, control in sorted(controls.items()):
                 jobs.append(make_job(control, method, output, spec["short"], campaign,
                                      {**legacy, **overrides}, args.smoke))
-        stages.append({"environment": env, "task": spec["short"], "seeds": sorted(controls),
+        stages.append({"environment": env, "task": spec["short"], "tag": manifest.get("tag"), "seeds": sorted(controls),
                        "budget_steps": 2000 if args.smoke else spec["budget_steps"],
                        "auc_windows": [2000] if args.smoke else spec["auc_windows"],
                        "vanilla_runs": spec["vanilla_runs"],
@@ -176,7 +176,7 @@ def compare(stage, output, new_runs):
     meta = {"number": 1, "task": stage["task"], "environment": stage["environment"],
             "budget_steps": stage["budget_steps"],
             "plot_labels": {m: LABELS[m] for m in cohorts}, "plot_colors": {m: COLORS[m] for m in cohorts},
-            "plot_title": f"{stage['task']} · credit-signal ablations",
+            "plot_title": f"{stage['task']} · credit-signal ablations" + (f" ({stage['tag']})" if stage.get("tag") else ""),
             "plot_note": (f"Factual-score beta {stage['direct_beta']:.4g} (RMS-matched, k={stage['rms_ratio_k']:.3f}); "
                           f"CF/shuffled beta {stage['cf_beta']}")}
     (task_dir).mkdir(parents=True, exist_ok=True)
@@ -187,6 +187,25 @@ def compare(stage, output, new_runs):
         plot_experiment(meta, cohorts, directory, limit=window)
         results[window] = auc_tables(stage, cohorts, directory / "auc", window)
     return results
+
+
+def launch_tmux(args):
+    import os
+    import subprocess
+    import tempfile
+    from datetime import datetime, timezone
+    session = "epymarl-maca"
+    PARENT.mkdir(parents=True, exist_ok=True)
+    if subprocess.run(["tmux", "has-session", "-t", "=" + session], capture_output=True).returncode:
+        subprocess.run(["tmux", "new-session", "-d", "-s", session, "-c", str(ROOT)], check=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    fd, log = tempfile.mkstemp(prefix=f"launch_{stamp}_", suffix=".log", dir=PARENT)
+    os.close(fd)
+    command = [sys.executable, "-u", str(Path(sys.argv[0]).resolve()), *[a for a in sys.argv[1:] if a != "--tmux"]]
+    window = subprocess.check_output([
+        "tmux", "new-window", "-d", "-P", "-F", "#{window_id}", "-t", session + ":", "-n", "signal-ablation",
+        "-c", str(ROOT), f"exec {shlex.join(command)} >> {shlex.quote(log)} 2>&1"], text=True).strip()
+    print(f"Started {session} window {window}; log: {log}\nAttach: tmux attach -t {session}", flush=True)
 
 
 def main(argv=None):
@@ -200,7 +219,10 @@ def main(argv=None):
     parser.add_argument("--smoke", action="store_true", help="2k-step non-scientific check")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--resume", type=Path)
+    parser.add_argument("--tmux", action="store_true", help="run detached in a tmux window")
     args = parser.parse_args(argv)
+    if args.tmux:
+        return launch_tmux(args)
     if args.smoke and not args.seeds:
         args.seeds = [1587]
     manifest_path = args.manifest.resolve()
@@ -214,7 +236,8 @@ def main(argv=None):
     short = "+".join(manifest["tasks"][t]["short"] for t in tasks)
     methods = "+".join(dict.fromkeys(j["method"] for j in preview))
     budgets = "-".join(budget_name(b) for b in sorted({j["budget_steps"] for j in preview}))
-    description = f"{short}__{methods}__reward-norm__{budgets}__{len({j['seed'] for j in preview})}seeds"
+    tag = f"{manifest['tag']}__" if manifest.get("tag") else ""
+    description = f"{short}__{tag}{methods}__reward-norm__{budgets}__{len({j['seed'] for j in preview})}seeds"
     output = args.resume.resolve() if args.resume else (None if args.dry_run else find_reusable(signature))
     if output is not None:
         print(f"Reusing campaign with identical settings: {output}", flush=True)

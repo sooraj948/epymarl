@@ -90,3 +90,16 @@ def test_frozen_inference_rejects_unsupported_pipelines():
     pipeline.mixer = False
     with pytest.raises(NotImplementedError, match="splice-mixer"):
         frozen_shaping.check_supported(adapter)
+
+
+def test_cumulative_v_manifest_pins_best_cohort_and_matches_its_ledgers():
+    import json
+    manifest = json.loads((ROOT / "scripts/manifests/credit_signal_controls_cumulative_v.json").read_text())
+    (env, spec), = manifest["tasks"].items()
+    assert env == "lbforaging:Foraging-15x15-4p-3f-v3" and manifest["tag"] == "cumv"
+    assert (spec["beta"], spec["beta_ramp"]) == (0.05, 0.35)
+    controls = ablations.control_jobs(env, spec)
+    assert sorted(controls) == [1587, 2398, 2875, 3370]
+    settings = ablations.settings_for(controls[1587])
+    assert settings["maca.score_kind"] == "cumulative_value_mean" and settings["maca.counterfactual_mode"] == "splice"
+    assert settings["maca.return_sign_switch"] == "False" and settings["maca.shape_nonperfect"] == "True"

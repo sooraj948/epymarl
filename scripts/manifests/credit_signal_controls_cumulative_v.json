@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "description": "Pinned 15x15 4p3f cumulative-value (mean of cumulative reward + V) splice CF control for the factual-score and shuffled-CF ablations.",
+  "tag": "cumv",
+  "clip_limit": null,
+  "clip_note": "MACAAdapter builds CounterfactualRewardShaper(clip_val=None): CF credit is never clipped, so the direct score is not clipped either.",
+  "tasks": {
+    "lbforaging:Foraging-15x15-4p-3f-v3": {
+      "short": "15x15_4p3f",
+      "control": "splice, score_kind=cumulative_value_mean (mean_t(V(s_t) + sum_{k<t} r_k)), shape_nonperfect, no sign switch, level inputs, environment normalization",
+      "beta": 0.05,
+      "beta_ramp": 0.35,
+      "selection": "Best of 7 complete 3M cumulative-value splice cohorts by common-window evaluation AUC (0.5289 vs 0.5167 for beta .065 ramp .7); docs/temporary_auc_comparison_2026-11-03.md lists beta .05, ramp .35 for 15x15 4p3f full sight.",
+      "runs": [
+        {
+          "sacred": "results/sacred/maca_mappo/lbforaging:Foraging-15x15-4p-3f-v3/135",
+          "seed": 1587,
+          "ledger_sha256": "628ac1a17d13c8fecf2f548714776741470c59e684ea1e0451d810cde2f25fea"
+        },
+        {
+          "sacred": "results/sacred/maca_mappo/lbforaging:Foraging-15x15-4p-3f-v3/134",
+          "seed": 2398,
+          "ledger_sha256": "60c1d8d62d881b5e26b80f1c957dca9485d10712f468a1975810232fb50d7d21"
+        },
+        {
+          "sacred": "results/sacred/maca_mappo/lbforaging:Foraging-15x15-4p-3f-v3/133",
+          "seed": 2875,
+          "ledger_sha256": "c73bcab7687e3bdc83536162f561214858980d1fc64bfe2d1b45bc1ddacdb2fa"
+        },
+        {
+          "sacred": "results/sacred/maca_mappo/lbforaging:Foraging-15x15-4p-3f-v3/136",
+          "seed": 3370,
+          "ledger_sha256": "e6543157db64dd880886b09741669d2a8424881d298d988a4ebc66b9f60e1138"
+        }
+      ],
+      "control_commands": "results/lbf_cumulative_v/15x15_4p_3f__maca_cumulative_v_b0p05_r0p35__reward-norm__3m__4seeds__20261030T160027Z__epym2tu/commands.json",
+      "control_method": "maca_cumulative_v_b0p05_r0p35",
+      "budget_steps": 3000000,
+      "legacy_overrides": {},
+      "vanilla_runs": [
+        "results/sacred/mappo/lbforaging:Foraging-15x15-4p-3f-v3/1",
+        "results/sacred/mappo/lbforaging:Foraging-15x15-4p-3f-v3/2",
+        "results/sacred/mappo/lbforaging:Foraging-15x15-4p-3f-v3/3",
+        "results/sacred/mappo/lbforaging:Foraging-15x15-4p-3f-v3/4"
+      ],
+      "auc_windows": [
+        3000000,
+        1000000
+      ],
+      "rerun_save_interval": 100000
+    }
+  },
+  "notes": {
+    "8x8": "No complete cumulative-value splice cohort exists for 8x8 2p2f coop (docs list no qualifying variant), so this manifest covers 15x15 only."
+  }
+}
