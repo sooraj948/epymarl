@@ -147,7 +147,7 @@ def settings_key(settings):
     return sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
 
 
-def analyse_one(env, run, checkpoint, teacher_path, settings, workdir):
+def analyse_one(env, run, checkpoint, teacher_path, settings, workdir, per_agent=False):
     sys.path.insert(0, str(ROOT / "src"))
     import torch
     torch.set_num_threads(1)  # parallel workers must not oversubscribe cores
@@ -156,8 +156,9 @@ def analyse_one(env, run, checkpoint, teacher_path, settings, workdir):
     hashes = cs.checkpoint_hashes(checkpoint)
     teacher_hash = cs.file_sha256(teacher_path)
     identity = (env, run["seed"], int(checkpoint.name))
+    # per_agent enters the key only when on, so results cached without it stay valid.
     key = settings_key({"version": ANALYSIS_VERSION, "identity": identity, "checkpoint": hashes,
-                        "teacher": teacher_hash, **settings})
+                        "teacher": teacher_hash, **settings, **({"per_agent": True} if per_agent else {})})
     cached = CACHE / f"{SHORT[env]}_seed{run['seed']}_{checkpoint.name}_{key[:16]}.json"
     if cached.exists():
         print(f"[cache] {cached.name}", flush=True)
@@ -171,7 +172,7 @@ def analyse_one(env, run, checkpoint, teacher_path, settings, workdir):
             stack, teacher, reference_episodes=settings["reference_episodes"],
             intrinsic_episodes=settings["intrinsic_episodes"], master_seed=settings["master_seed"],
             identity=identity, n_splits=settings["splits"], norm_guard=settings["norm_guard"],
-            time_weight=settings["time_weight"])
+            time_weight=settings["time_weight"], per_agent=per_agent)
     finally:
         stack.runner.close_env()
     common = {"task": env, "task_short": SHORT[env], "actor_seed": run["seed"], "sacred": run["sacred"],
@@ -179,11 +180,13 @@ def analyse_one(env, run, checkpoint, teacher_path, settings, workdir):
               # Seeds save at slightly different steps; pool them on the run's save grid.
               "step_bin": int(round(int(checkpoint.name) / config["save_model_interval"]) * config["save_model_interval"]),
               "budget_steps": int(config["t_max"]), "teacher_seed": teacher.seed}
+    agent_splits = summary.pop("agent_splits", [])
     result = {"key": key, "common": common, "checkpoint_sha256": hashes, "teacher_sha256": teacher_hash,
               "teacher": {"path": str(teacher_path), "mean": teacher.mean, "std": teacher.std,
                           "standardised": teacher.standardised},
               "legacy_fields": stack.legacy_fields, "summary": summary,
               "rows": [{**common, **r} for r in rows], "splits": [{**common, **r} for r in splits],
+              "agent_splits": [{**common, **r} for r in agent_splits],
               "episodes": [{**common, **r} for r in episodes]}
     if settings["smoke"]:
         return result  # smoke runs are non-scientific; never cache them
@@ -220,6 +223,8 @@ def main(argv=None):
                         help="analyse the cf_control_rerun runs of this ablation campaign instead of the pinned controls")
     parser.add_argument("--prepare-only", action="store_true", help="only prepare missing teachers")
     parser.add_argument("--smoke", action="store_true", help="tiny non-scientific run (40/20 episodes, final checkpoints)")
+    parser.add_argument("--per-agent-tasks", nargs="*",
+                        help="short task names that also get per-agent gradients (default: all; costs ~1.5x per checkpoint)")
     parser.add_argument("--workers", type=int, default=8, help="checkpoints analysed in parallel processes")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
@@ -272,13 +277,15 @@ def main(argv=None):
         return output
     output.mkdir(parents=True, exist_ok=True)
     workdir = output / "stacks"
+    per_agent = lambda env: args.per_agent_tasks is None or SHORT[env] in args.per_agent_tasks
     if args.workers <= 1:
-        results = [analyse_one(env, run, c, teachers[env], settings, workdir) for env, run, c in plan]
+        results = [analyse_one(env, run, c, teachers[env], settings, workdir, per_agent(env)) for env, run, c in plan]
     else:
         import multiprocessing
         from concurrent.futures import ProcessPoolExecutor
         with ProcessPoolExecutor(args.workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-            futures = [pool.submit(analyse_one, env, run, c, teachers[env], settings, workdir) for env, run, c in plan]
+            futures = [pool.submit(analyse_one, env, run, c, teachers[env], settings, workdir, per_agent(env))
+                       for env, run, c in plan]
             results = []
             for (env, run, c), future in zip(plan, futures):
                 results.append(future.result())
@@ -288,6 +295,7 @@ def main(argv=None):
     rows = [r for res in results for r in res["rows"]]
     write_csv(output / "alignment.csv", rows)
     write_csv(output / "reference_splits.csv", [r for res in results for r in res["splits"]])
+    write_csv(output / "reference_splits_agents.csv", [r for res in results for r in res["agent_splits"]])
     write_csv(output / "episode_metrics.csv", [r for res in results for r in res["episodes"]])
     write_csv(output / "aggregate.csv", aggregate(rows))
     validation = {
@@ -301,7 +309,7 @@ def main(argv=None):
     import numpy
     manifest_out = {
         "description": description, "manifest": str(args.manifest.resolve()),
-        "manifest_sha256": sha256(args.manifest.read_bytes()).hexdigest(), "settings": settings,
+        "manifest_sha256": sha256(args.manifest.read_bytes()).hexdigest(), "settings": settings, "per_agent_tasks": args.per_agent_tasks,
         "analysis_version": ANALYSIS_VERSION, "git_commit": git("rev-parse", "HEAD"),
         "git_dirty": bool(git("status", "--porcelain")), "python": platform.python_version(),
         "torch": torch.__version__, "numpy": numpy.__version__, "device": "cpu",
@@ -326,7 +334,11 @@ def main(argv=None):
                      "policy_reward_coordinates": res["summary"]["policy_reward_coordinates"]} for res in results],
     }
     (output / "manifest.json").write_text(json.dumps(manifest_out, indent=2, default=float) + "\n")
-    plot_analysis(output)
+    try:
+        # Smoke samples are tiny, so their references are noise by design: do not filter them.
+        plot_analysis(output, threshold=-2.0 if args.smoke else 0.5)
+    except ValueError as error:
+        print(f"Figures skipped ({error}); CSV outputs are complete. Rerun scripts/plot_gradient_alignment.py with --tasks.", flush=True)
     print(f"Wrote {output}", flush=True)
     return output
 

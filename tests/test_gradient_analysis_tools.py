@@ -119,3 +119,23 @@ def test_step_zero_snapshot_uses_the_loaded_random_donor_bank():
     pipeline.shaper._loss_trajs, pipeline.random_donor_trajectories = None, None
     with pytest.raises(ValueError, match="no donor trajectories"):
         frozen_shaping.check_supported(adapter)
+
+
+def test_per_agent_gradients_sum_to_team_and_isolate_agents():
+    from analysis.checkpoint_analysis import score_gradients
+    from test_gradient_alignment import ToyRecurrentMAC, toy_batch
+    mac = ToyRecurrentMAC()
+    batch, mask = toy_batch()
+    terms = SimpleNamespace(batch=batch, actions=batch["actions"], steps=7, mask=mask,
+                            mask_n=mask.unsqueeze(-1).expand(-1, -1, 2))
+    stack = SimpleNamespace(mac=mac)
+    adv = torch.randn(6, 7, 2)
+    (total,), (per_agent,) = score_gradients(stack, terms, [adv], 6, None, agent_advantages=[adv])
+    assert len(per_agent) == 2
+    assert torch.allclose(total, sum(per_agent), atol=1e-10)
+    # Changing only agent 1's advantages must not change agent 0's gradient.
+    changed = adv.clone()
+    changed[:, :, 1] *= -3
+    (_,), (other,) = score_gradients(stack, terms, [changed], 6, None, agent_advantages=[changed])
+    assert torch.allclose(per_agent[0], other[0], atol=1e-10)
+    assert not torch.allclose(per_agent[1], other[1])

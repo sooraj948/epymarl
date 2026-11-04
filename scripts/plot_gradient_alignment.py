@@ -266,7 +266,81 @@ def plot_analysis(directory, threshold=0.5, requested_tasks=None):
     fig.tight_layout(rect=(0, 0.06, 1, 1))
     _save(fig, figures, "alignment_vs_success")
     plt.close(fig)
+    plot_per_agent(directory, all_rows, tasks, threshold, note, plt, figures)
     return figures
+
+
+def plot_per_agent(directory, all_rows, tasks, threshold, note, plt, figures):
+    """Per-agent panel: each agent's shaping gradient vs its own environmental gradient, plus its credit.
+
+    Shown only for analyses run with per-agent gradients. A checkpoint counts for agent i when that
+    agent's own half-split reference agreement reaches the threshold (it is noisier than the team's).
+    """
+    agent_rows = [r for r in all_rows if r["task_short"] in tasks and isinstance(r.get("agent"), float)
+                  and math.isfinite(r["agent"]) and r["definition"] == f"mc_delta_agent{int(r['agent'])}"]
+    if not agent_rows:
+        return
+    import numpy as np
+    from collections import defaultdict
+    agent_splits = read_csv(directory / "reference_splits_agents.csv")
+    values = defaultdict(list)
+    for sp in agent_splits:
+        values[(sp["task_short"], int(sp["actor_seed"]), int(sp["training_step"]), int(sp["agent"]))].append(
+            sp["self_cosine"] if finite(sp["self_cosine"]) else None)
+    reliability = {k: float(np.median([v for v in vs if v is not None])) if any(v is not None for v in vs) else float("nan")
+                   for k, vs in values.items()}
+    key = lambda r: (r["task_short"], int(r["actor_seed"]), int(r["training_step"]), int(r["agent"]))
+    reliable = lambda r: finite(reliability.get(key(r), float("nan"))) and reliability[key(r)] >= threshold
+    kept = [r for r in agent_rows if reliable(r)]
+    write_csv(directory / "aggregate_agents.csv", aggregate(kept))
+    palette = ["#1d4ed8", "#c2410c", "#15803d", "#7c3aed", "#be185d", "#0f766e"]
+    for task in sorted({r["task_short"] for r in agent_rows}):
+        rows = [r for r in agent_rows if r["task_short"] == task]
+        n_agents = int(max(r["agent"] for r in rows)) + 1
+        seeds = sorted({int(r["actor_seed"]) for r in rows})
+        budget = max(r["budget_steps"] for r in rows)
+        fig, axes = plt.subplots(2, n_agents, figsize=(4.3 * n_agents, 7.4), squeeze=False, sharey="row")
+        for i in range(n_agents):
+            color = palette[i % len(palette)]
+            mine = [r for r in rows if int(r["agent"]) == i]
+            top, bottom = axes[0][i], axes[1][i]
+            top.axhline(0, color="#6b7280", lw=0.8)
+            bottom.axhline(0, color="#6b7280", lw=0.8)
+            for k, seed in enumerate(seeds):
+                seq = sorted((r["training_step"], r["cosine"], reliable(r), r["agent_mean_applied_credit"])
+                             for r in mine if int(r["actor_seed"]) == seed)
+                xs = [x for x, _, _, _ in seq]
+                top.plot(xs, [c if (ok and finite(c)) else float("nan") for _, c, ok, _ in seq], color=color,
+                         alpha=0.35, lw=0.8, marker=SEED_MARKERS[k % 8], ms=3.5)
+                bottom.plot(xs, [cr for _, _, _, cr in seq], color=color, alpha=0.35, lw=0.8)
+            agg = sorted((a["step_bin"], a) for a in aggregate(kept)
+                         if a["definition"] == f"mc_delta_agent{i}" and SHORT_OF(a["task"]) == task)
+            nan = float("nan")
+            ok = lambda a: a["valid_seeds"] >= 2
+            xs = [x for x, _ in agg]
+            top.plot(xs, [a["mean_cosine"] if ok(a) else nan for _, a in agg], color=color, lw=2.2, marker="o", ms=5)
+            top.fill_between(xs, [a["ci_low"] if ok(a) and finite(a["ci_low"]) else nan for _, a in agg],
+                             [a["ci_high"] if ok(a) and finite(a["ci_high"]) else nan for _, a in agg],
+                             color=color, alpha=0.15, lw=0)
+            by_bin = defaultdict(list)
+            for r in mine:
+                by_bin[r["step_bin"]].append(r["agent_mean_applied_credit"])
+            order = sorted(by_bin)
+            bottom.plot(order, [float(np.mean(by_bin[b])) for b in order], color=color, lw=2.2)
+            top.set_title(f"{task} · agent {i}")
+            top.set_ylim(-1.05, 1.05)
+            for ax in (top, bottom):
+                _millions(ax, budget)
+            if i == 0:
+                top.set_ylabel("cos(agent's g_env, agent's shaping g_Δ)")
+                bottom.set_ylabel("mean applied shaping credit (signed)")
+        fig.text(0.01, 0.005, note.split(";")[0].replace("Reliable-reference checkpoints only", "Per-agent reference reliable")
+                 + f"). Top: thin = seeds (gaps = unreliable for that agent), bold/band = mean and 95% bootstrap over ≥2 seeds. "
+                 "Bottom: mean over the intrinsic pool of beta × normalized credit; thin = seeds, bold = mean across seeds.",
+                 fontsize=8, color="#374151", wrap=True)
+        fig.tight_layout(rect=(0, 0.04, 1, 1))
+        _save(fig, figures, f"alignment_per_agent_{task}")
+        plt.close(fig)
 
 
 def SHORT_OF(task):

@@ -114,15 +114,29 @@ class BatchTerms:
         self.g_env = ga.mc_returns(self.r_env, self.mask, args.gamma).unsqueeze(-1).expand_as(self.baseline)
 
 
-def score_gradients(stack, terms, advantages, n_episodes, gamma=None):
-    """One graph, several detached advantages -> flattened ascent gradients."""
+def score_gradients(stack, terms, advantages, n_episodes, gamma=None, agent_advantages=()):
+    """One graph, several detached advantages -> flattened ascent gradients.
+
+    With ``agent_advantages`` also returns, per such advantage, one gradient per agent (that agent's
+    terms only, same shared-parameter space); they sum exactly to the advantage's total gradient.
+    """
     _, params = ga.unique_parameters(stack.mac)
     log_pi = ga.taken_log_probs(stack.mac, terms.batch, terms.actions, terms.steps, terms.mask)
     out = []
     for adv in advantages:
         grads = ga.accumulate_score_gradient(log_pi, adv.detach(), terms.mask, params, n_episodes, gamma)
         out.append(ga.flatten(grads))
-    return out
+    if not agent_advantages:
+        return out
+    n_agents = log_pi.size(-1)
+    agent_masks = []
+    for i in range(n_agents):
+        m = th.zeros_like(terms.mask_n, dtype=log_pi.dtype)
+        m[:, :, i] = terms.mask_n[:, :, i]
+        agent_masks.append(m)
+    per_agent = [[ga.flatten(ga.accumulate_score_gradient(log_pi, adv.detach(), m, params, n_episodes, gamma))
+                  for m in agent_masks] for adv in agent_advantages]
+    return out, per_agent
 
 
 def policy_coordinates(learner):
@@ -164,8 +178,13 @@ def _add(acc, key, value):
 
 
 def analyse_checkpoint(stack, teacher, *, reference_episodes, intrinsic_episodes, master_seed,
-                       identity, n_splits=20, norm_guard=1e-12, time_weight="none"):
-    """Return (rows, split_rows, episode_rows, summary) for one task/actor seed/checkpoint."""
+                       identity, n_splits=20, norm_guard=1e-12, time_weight="none", per_agent=False):
+    """Return (rows, split_rows, episode_rows, summary) for one task/actor seed/checkpoint.
+
+    ``per_agent`` adds rows ``mc_delta_agent{i}`` (cos of agent i's environmental gradient with its own
+    shaping gradient) and ``mc_delta_agent{i}_vs_team`` (with the team's environmental gradient),
+    plus per-agent reference reliability in ``summary["agent_splits"]``.
+    """
     if time_weight not in ("none", "discounted"):
         raise ValueError("time_weight must be none or discounted")
     gamma_weight = stack.args.gamma if time_weight == "discounted" else None
@@ -181,11 +200,16 @@ def analyse_checkpoint(stack, teacher, *, reference_episodes, intrinsic_episodes
     # Reference pool: environmental gradient by runner block (kept for splits).
     reference = collect(stack, reference_episodes, seeds["reference_env"], seeds["reference_actions"])
     n_ref = sum(b.batch_size for b in reference)
-    blocks, block_sizes, episode_rows = [], [], []
+    blocks, agent_blocks, block_sizes, episode_rows = [], [], [], []
     for batch in reference:
         terms = BatchTerms(stack, teacher, batch)
         # Block sums (unnormalized) so any split can be re-weighted by its own episode count.
-        (g,) = score_gradients(stack, terms, [terms.g_env - terms.baseline], 1, gamma_weight)
+        env_adv = terms.g_env - terms.baseline
+        if per_agent:
+            (g,), (g_agents,) = score_gradients(stack, terms, [env_adv], 1, gamma_weight, agent_advantages=[env_adv])
+            agent_blocks.append(th.stack(g_agents))
+        else:
+            (g,) = score_gradients(stack, terms, [env_adv], 1, gamma_weight)
         blocks.append(g)
         block_sizes.append(batch.batch_size)
         for b in range(batch.batch_size):
@@ -193,6 +217,7 @@ def analyse_checkpoint(stack, teacher, *, reference_episodes, intrinsic_episodes
                                  "length": int(terms.mask[b].sum()),
                                  "success": final_food_remaining(adapter, batch, b) == 0})
     blocks = th.stack(blocks)
+    agent_blocks = th.stack(agent_blocks) if per_agent else None  # [blocks, agents, params]
     sizes = np.asarray(block_sizes)
     g_env_ref = blocks.sum(0) / n_ref
 
@@ -201,19 +226,29 @@ def analyse_checkpoint(stack, teacher, *, reference_episodes, intrinsic_episodes
     n_int = sum(b.batch_size for b in intrinsic)
     acc, n_batches = {}, len(intrinsic)
     records_all = []
+    n_agents = stack.args.n_agents
+    credit_sum = np.zeros(n_agents)
     for batch in intrinsic:
         terms = BatchTerms(stack, teacher, batch)
         intr, records = frozen.intrinsic_rewards(batch)
         g_shaped_ret = ga.mc_returns(terms.r_env.unsqueeze(-1) + intr, terms.mask, stack.args.gamma)
         delta = g_shaped_ret - terms.g_env
-        g_delta, g_shaped, g_env_same = score_gradients(
-            stack, terms, [delta, g_shaped_ret - terms.baseline, terms.g_env - terms.baseline], n_int, gamma_weight)
+        advantages = [delta, g_shaped_ret - terms.baseline, terms.g_env - terms.baseline]
+        if per_agent:
+            (g_delta, g_shaped, g_env_same), (delta_agents,) = score_gradients(
+                stack, terms, advantages, n_int, gamma_weight, agent_advantages=[delta])
+            for i, g_i in enumerate(delta_agents):
+                _add(acc, f"delta_agent{i}", g_i)
+        else:
+            g_delta, g_shaped, g_env_same = score_gradients(stack, terms, advantages, n_int, gamma_weight)
         _add(acc, "mc_delta", g_delta)
         _add(acc, "mc_shaped", g_shaped)
         _add(acc, "mc_env_same", g_env_same)
         ppo = ppo_gradients(stack, teacher, terms, intr)
         for key, value in ppo.items():
             _add(acc, "ppo_" + key, value / n_batches)  # learner batches weigh equally, as updates do
+        for record in records:
+            credit_sum += np.asarray(record["applied_credit"])
         for b, record in enumerate(records):
             record = {k: v for k, v in record.items() if k not in ("raw_credit", "normalized_credit", "applied_credit")} | {
                 "pool": "intrinsic", "length": int(terms.mask[b].sum()),
@@ -242,6 +277,18 @@ def analyse_checkpoint(stack, teacher, *, reference_episodes, intrinsic_episodes
         split_rows.append({"split": split, "self_cosine": a["cosine"], "status": a["status"],
                            "half1_norm": a["norm_a"], "half2_norm": a["norm_b"],
                            "half1_episodes": int(sizes[first].sum()), "half2_episodes": int(sizes[second].sum())})
+
+    agent_splits = []
+    if per_agent:
+        rng = np.random.default_rng(seeds["splits"])  # same halves as the team splits above
+        for split in range(n_splits):
+            first, second = ga.disjoint_halves(len(blocks), rng)
+            for i in range(n_agents):
+                h1 = agent_blocks[first, i].sum(0) / sizes[first].sum()
+                h2 = agent_blocks[second, i].sum(0) / sizes[second].sum()
+                a = ga.alignment(h1, h2, norm_guard)
+                agent_splits.append({"split": split, "agent": i, "self_cosine": a["cosine"], "status": a["status"],
+                                     "half1_norm": a["norm_a"], "half2_norm": a["norm_b"]})
 
     directions = {
         "mc_delta": acc["mc_delta"], "mc_shaped_total": acc["mc_shaped"],
@@ -276,8 +323,27 @@ def analyse_checkpoint(stack, teacher, *, reference_episodes, intrinsic_episodes
                      "self_cosine": self_split["self_cosine"], "self_status": self_split["status"],
                      "half1_norm": self_split["half1_norm"], "half2_norm": self_split["half2_norm"],
                      "linearity_relative_error": linearity_error, **pool_stats})
+    if per_agent:
+        mean_credit = credit_sum / max(1, n_int)
+        for i in range(n_agents):
+            g_env_i = agent_blocks[:, i].sum(0) / n_ref
+            first_split = next(r for r in agent_splits if r["agent"] == i and r["split"] == 0)
+            for suffix, reference_vector in (("", g_env_i), ("_vs_team", g_env_ref)):
+                a = ga.alignment(reference_vector, acc[f"delta_agent{i}"], norm_guard)
+                status = a["status"]
+                if pool_stats["scored_episodes"] == 0:
+                    status = "no_scored_episodes" if status == "ok" else status + ";no_scored_episodes"
+                rows.append({"definition": f"mc_delta_agent{i}{suffix}", "agent": i, "cosine": a["cosine"],
+                             "dot": a["dot"], "reference_norm": a["norm_a"], "direction_norm": a["norm_b"],
+                             "status": status, "self_cosine": first_split["self_cosine"],
+                             "self_status": first_split["status"], "half1_norm": first_split["half1_norm"],
+                             "half2_norm": first_split["half2_norm"], "linearity_relative_error": linearity_error,
+                             "agent_mean_applied_credit": float(mean_credit[i]), **pool_stats})
+        # The per-agent terms must add up to the team gradient.
+        total = sum(acc[f"delta_agent{i}"] for i in range(n_agents))
+        rows[0]["agent_sum_relative_error"] = float((total - acc["mc_delta"]).norm() / max(acc["mc_delta"].norm().item(), 1e-300))
     summary = {"seeds": seeds, "fingerprint": before, "parameter_count": int(g_env_ref.numel()),
                "parameter_names": ga.unique_parameters(stack.mac)[0], "time_weight": time_weight,
                "policy_reward_coordinates": dict(zip(("mean", "std"), policy_coordinates(stack.learner))),
-               "reference_blocks": len(blocks)}
+               "reference_blocks": len(blocks), "per_agent": per_agent, "agent_splits": agent_splits}
     return rows, split_rows, episode_rows, summary
