@@ -294,3 +294,15 @@ root. AUC uses exact integration of the unsmoothed piecewise-linear logged
 curves on a shared observed window within each task/metric, capped at its budget,
 without extrapolation. The report includes sample SD, paired differences versus
 vanilla and every seed's AUC. See [walkthrough 106](../docs/walkthrough-106.md).
+
+### Additional unused beta/ramp pairs
+
+`./scripts/run_fresh_beta_ramp.sh --dry-run` previews six unused cumulative reward
++ mean V pairs per task. Run without `--dry-run` to train, or use
+`--resume <campaign>` after interruption. Default: eight concurrent trainers,
+seeds 1587/2398/2875/3370. Full-sight 15x15 4p3f (3M), 15x15 3p5f (4M), and
+20x20 4p3f (5M) finish before sight-4 15x15 4p3f (4M) and sight-2 10x10 3p3f
+(3M) begin. Historical vanilla is reused. Pair selection excludes the original
+six-pair draw and every pair recorded in the task's existing Sacred configs.
+Each completed four-seed variant immediately exports aggregate/per-seed PNG/PDF,
+AUC CSVs and `auc_comparisons.txt` in its own directory.

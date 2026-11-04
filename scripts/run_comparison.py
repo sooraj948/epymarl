@@ -233,7 +233,7 @@ def stop_processes(active):
         item["stream"].close()
 
 
-def run_pool(jobs, output, parallel, sample_interval=1.0):
+def run_pool(jobs, output, parallel, sample_interval=1.0, on_complete=None):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     active, completed = {}, []
@@ -282,6 +282,8 @@ def run_pool(jobs, output, parallel, sample_interval=1.0):
                     raise RuntimeError(f"{job.method} seed {job.seed} failed ({code}); see {item['log']}")
                 item["stream"].close()
                 del active[pid]
+                if on_complete is not None:
+                    on_complete(job)
                 print(f"Completed {job.method} seed {job.seed}", flush=True)
             if active:
                 time.sleep(.1)
