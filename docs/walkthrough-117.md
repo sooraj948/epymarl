@@ -6,6 +6,7 @@
 - Isolate additional environment dependencies in `.venv-smac`, using Python 3.10 with system packages (torch 2.5.1+cu124). Nested venv creation inherits system packages, not the parent `../.TPCA` packages; Sacred/lbforaging were installed locally. Do not modify shared environments.
 - Keep all intermediate progress and takeover instructions in this document, per user request.
 - Smoke tests precede full training. Launchers belong in `scripts/`; output naming uses `experiment_paths` and plots/AUC are generated automatically.
+- Full benchmark entry point: `scripts/run_smac_benchmark.sh`; native SMAC `3m`/`2s3z`, five seeds, equal 2.05M-step budgets, stock learning settings, bounded process pool. CPU default reflects unavailable NVIDIA driver on this host; CUDA is explicit on GPU hosts. See benchmark checkpoint below.
 
 ## Progress
 
@@ -83,3 +84,31 @@ unzip -q -n 3rdparty/SMAC_Maps.zip -d 3rdparty/StarCraftII/Maps
 ```
 
 The local runtime and venv are ignored by Git; results remain in the existing ignored results tree. Existing unrelated modifications were not staged. No further implementation steps are pending. Longer benchmarks or different maps can be run using the documented launcher when requested.
+
+## Benchmark launcher checkpoint (2026-11-05)
+
+User requested a ready-to-run script for `3m` and `2s3z`, prescribed MAPPO/COMA/QMIX settings, a suitable step budget and resource-aware parallelism. Added `scripts/run_smac_benchmark.py` and executable `scripts/run_smac_benchmark.sh`. **No benchmark was launched.**
+
+- Recommendation: **2,050,000 environment steps per algorithm/map/seed**, five seeds (1–5), 30 jobs total. This is the [upstream EPyMARL SMAC budget](https://github.com/uoe-agents/epymarl/blob/main/src/config/envs/sc2.yaml). MAPPO/COMA algorithm YAMLs contain longer generic budgets; the benchmark deliberately uses the same SMAC budget for all three algorithms. Steps count joint environment transitions (summed across rollout workers), not per-agent actions or StarCraft engine frames. Whole-episode collection can overshoot slightly. This is a starting comparison budget, not a convergence guarantee.
+- All stock learning settings preserved and regression-tested. MAPPO/COMA use ten parallel environments and batch/buffer size ten; QMIX keeps its episode runner, batch size 32, buffer 5000 and checked-in `use_rnn=False`. No learning-rate, entropy, PPO, critic, mixer, exploration, normalization, or architecture tuning. Evaluation: 100 greedy episodes every 50k training steps. Save latest model checkpoints. Explicitly pin game version to the **string** `'4.10'` (a bare numeric 4.10 becomes 4.1 during parsing).
+- Resource snapshot: 128 logical CPUs, 64 physical cores, ~126 GiB available memory, host load ~34. NVIDIA driver unavailable (`nvidia-smi` failed). Default at most **three trainers**, up to 30 StarCraft instances for concurrent MAPPO/COMA jobs; QMIX uses one per trainer. Bound further by detected effective CPU ceiling divided by 12 and available memory divided by 16 GiB. Estimates are conservative capacity checks, not exclusive reservations. BLAS/OpenMP threads capped at one per trainer using existing `run_comparison.run_pool`.
+- CUDA is opt-in (`--device cuda`); preflight rejects unavailable CUDA rather than silently changing the run. SC2 simulation always runs on CPU. Small 3m/2s3z networks may not benefit from GPU inference overhead; no GPU speedup was measured here. Use `CUDA_VISIBLE_DEVICES` to select an allocated GPU. Concurrency remains bounded by CPU and memory; lower `--max-parallel` for GPU memory contention.
+- Reuses completed runs by identity plus exact merged config comparison; resume rejects changed configs. A suite lock prevents concurrent launches into the same output. Local socket/runtime/map/import checks run before trainers. SIGINT/SIGTERM stop pool process trees; incomplete work remains resumable. `--output` resumes completed whole runs; it restarts interrupted runs rather than restoring optimizer/replay/RNG state mid-run.
+- Outputs under `results/smac_baselines/smac-3m+2s3z__mappo+coma+qmix__reward-norm__2050k__5seeds__<UTC>_<id>`: commands/config snapshots, statuses, resources, per-run logs, pool summary, latest checkpoints, learning curves and per-seed AUC CSV. Plots/AUC regenerate after every completed run and on exit. Sacred records retain their existing algorithm/map IDs. AUC includes each run's observed integration interval; inspect interval columns before comparisons.
+
+```bash
+# From epymarl-maca; wrapper also works via an absolute path from elsewhere.
+./scripts/run_smac_benchmark.sh --dry-run
+./scripts/run_smac_benchmark.sh
+
+# Fewer simultaneous trainers, or selected seeds:
+./scripts/run_smac_benchmark.sh --max-parallel 2 --seeds 1 2 3
+
+# Optional allocated GPU host (unbenchmarked here):
+CUDA_VISIBLE_DEVICES=0 ./scripts/run_smac_benchmark.sh --device cuda --max-parallel 2
+
+# Resume with all original options, including device and seeds:
+./scripts/run_smac_benchmark.sh --output /absolute/path/to/suite
+```
+
+Validation: `bash -n scripts/run_smac_benchmark.sh`; dry-run printed all 30 prescribed commands with no experiment directories created; dry-run from an unrelated working directory passed. `.venv-smac/bin/python -m pytest -q tests/test_smac_benchmark.py tests/test_smac_baselines.py`: **5 passed**. New tests check every stock algorithm setting, CUDA/CPU identity separation, resource limits and external-directory wrapper behavior. Earlier six real training smoke checks remain the environment integration evidence; full prescribed-batch benchmark throughput has not been measured. README/script catalog updated. Continue using this single handoff document per the user's instruction.

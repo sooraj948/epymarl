@@ -1,5 +1,14 @@
 # Operational scripts
 
+`./scripts/run_smac_benchmark.sh` runs native SMAC `3m` and `2s3z` with stock
+MAPPO/COMA/QMIX, five seeds and 2,050,000 steps each (30 jobs). It caps concurrency
+at three trainers and further limits it using detected CPU/memory capacity.
+Use `--dry-run`, `--max-parallel N`, `--device cuda`, or
+`--output <suite>` with the original options to resume. Completed matching runs
+are reused; model checkpoints, logs, resource summary, plots and AUCs are saved.
+CUDA requires a working GPU host and uses the devices selected by
+`CUDA_VISIBLE_DEVICES`. Detailed choices and handoff: [walkthrough 117](../docs/walkthrough-117.md).
+
 `run_smac_baselines.py` runs stock MAPPO/COMA/QMIX on SMAC and SMAClite
 (`2s3z` by default), reuses matching completed runs, and exports learning curves
 and `auc.csv`. Use `--smoke --seeds 1` for a short integration check,

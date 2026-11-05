@@ -5,6 +5,10 @@ Vanilla MAPPO, COMA and QMIX on SMAC/SMAClite: use
 integration checks. Setup, full-run commands and validation artifacts are in
 [walkthrough 117](docs/walkthrough-117.md).
 
+For native SMAC `3m` and `2s3z`, run `./scripts/run_smac_benchmark.sh`:
+2.05M steps per run, five seeds, up to three concurrent CPU trainers using stock
+learning settings. Preview with `--dry-run`; CUDA is opt-in with `--device cuda`.
+
 This fork augments EPyMARL MAPPO with online random-donor MACA credit. The shared
 MAPPO configuration retains the stock recurrent actors, agent-conditioned shared
 centralized critic, entropy coefficient 0.001, and reward standardization.
