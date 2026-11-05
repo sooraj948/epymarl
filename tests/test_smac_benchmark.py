@@ -8,13 +8,14 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from run_smac_benchmark import benchmark_jobs, pool_limit
+from run_smac_benchmark import DEFAULT_SEEDS, benchmark_jobs, pool_limit
 
 
 def test_benchmark_preserves_stock_learning_settings():
-    jobs = benchmark_jobs(SimpleNamespace(maps=['3m', '2s3z'], seeds=[1, 2, 3, 4, 5],
+    assert DEFAULT_SEEDS == (1587, 2398, 2875, 3370)
+    jobs = benchmark_jobs(SimpleNamespace(maps=['3m', '2s3z'], seeds=DEFAULT_SEEDS,
                                           steps=2050000, device='cpu'))
-    assert len(jobs) == len({j['key'] for j in jobs}) == 30
+    assert len(jobs) == len({j['key'] for j in jobs}) == 24
     for job in jobs:
         stock = yaml.safe_load((ROOT / 'src/config/algs' / (job['method'] + '.yaml')).read_text())
         for key, value in stock.items():
@@ -46,3 +47,8 @@ def test_shell_dry_run_from_outside_repo_creates_no_output(tmp_path):
     assert '6 runs;' in result.stdout
     assert result.stdout.count('--config=') == 6
     assert '--env-config=sc2' in result.stdout
+    default = subprocess.run([str(ROOT / 'scripts/run_smac_benchmark.sh'), '--dry-run'],
+                             cwd=tmp_path, capture_output=True, text=True, check=True)
+    assert '24 runs;' in default.stdout
+    assert default.stdout.count('--config=') == 24
+    assert all(f'seed={seed}' in default.stdout for seed in DEFAULT_SEEDS)

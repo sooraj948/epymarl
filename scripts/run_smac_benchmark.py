@@ -15,6 +15,8 @@ from experiment_paths import create_run_directory, describe_jobs, resolve_result
 from run_comparison import Job, resources, run_pool
 from run_smac_baselines import ROOT, completed, effective_config, jobs_for, plot_results
 
+DEFAULT_SEEDS = (1587, 2398, 2875, 3370)
+
 
 def benchmark_jobs(args):
     jobs = jobs_for(SimpleNamespace(envs=['sc2'], maps=args.maps, algorithms=['mappo', 'coma', 'qmix'],
@@ -60,7 +62,7 @@ def preflight(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--maps', nargs='+', choices=['3m', '2s3z'], default=['3m', '2s3z'])
-    parser.add_argument('--seeds', nargs='+', type=int, default=[1, 2, 3, 4, 5])
+    parser.add_argument('--seeds', nargs='+', type=int, default=list(DEFAULT_SEEDS))
     parser.add_argument('--steps', type=int, default=2050000)
     parser.add_argument('--max-parallel', type=int, default=3)
     parser.add_argument('--device', choices=['cpu', 'cuda'], default='cpu',

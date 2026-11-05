@@ -6,7 +6,7 @@
 - Isolate additional environment dependencies in `.venv-smac`, using Python 3.10 with system packages (torch 2.5.1+cu124). Nested venv creation inherits system packages, not the parent `../.TPCA` packages; Sacred/lbforaging were installed locally. Do not modify shared environments.
 - Keep all intermediate progress and takeover instructions in this document, per user request.
 - Smoke tests precede full training. Launchers belong in `scripts/`; output naming uses `experiment_paths` and plots/AUC are generated automatically.
-- Full benchmark entry point: `scripts/run_smac_benchmark.sh`; native SMAC `3m`/`2s3z`, five seeds, equal 2.05M-step budgets, stock learning settings, bounded process pool. CPU default reflects unavailable NVIDIA driver on this host; CUDA is explicit on GPU hosts. See benchmark checkpoint below.
+- Full benchmark entry point: `scripts/run_smac_benchmark.sh`; native SMAC `3m`/`2s3z`, usual seeds 1587/2398/2875/3370, equal 2.05M-step budgets, stock learning settings, bounded process pool. Four RTX A5500 GPUs are verified usable outside the sandbox; CUDA remains explicit because no end-to-end GPU speedup was measured. See latest correction below.
 
 ## Progress
 
@@ -112,3 +112,22 @@ CUDA_VISIBLE_DEVICES=0 ./scripts/run_smac_benchmark.sh --device cuda --max-paral
 ```
 
 Validation: `bash -n scripts/run_smac_benchmark.sh`; dry-run printed all 30 prescribed commands with no experiment directories created; dry-run from an unrelated working directory passed. `.venv-smac/bin/python -m pytest -q tests/test_smac_benchmark.py tests/test_smac_baselines.py`: **5 passed**. New tests check every stock algorithm setting, CUDA/CPU identity separation, resource limits and external-directory wrapper behavior. Earlier six real training smoke checks remain the environment integration evidence; full prescribed-batch benchmark throughput has not been measured. README/script catalog updated. Continue using this single handoff document per the user's instruction.
+
+## Latest correction: usual four seeds and GPU access
+
+User requested the usual four seeds. Benchmark defaults now use **1587, 2398, 2875, 3370**, producing **24 runs** over both maps and three algorithms. The preceding five-seed checkpoint describes the initial script, not the current defaults. Step budget, learning settings and concurrency cap are unchanged. README/catalog and config/dry-run regression checks updated.
+
+The earlier conclusion that this host lacked a working NVIDIA driver was incorrect: it came from the sandbox hiding `/dev/nvidia*`. An elevated host check found **four NVIDIA RTX A5500 GPUs, 24,564 MiB each**, driver 535.216.03. PyTorch 2.5.1+cu124 reports CUDA available and four devices outside the sandbox. A tiny allocation and tensor arithmetic succeeded on every GPU (result 16.0 on each). Inside the sandbox, PyTorch sees zero GPUs and NVML cannot initialize.
+
+GPU free-memory snapshot during compute checks: GPU 0 ~3.91 GiB, GPU 1 ~2.44 GiB, GPU 2 ~13.24 GiB, GPU 3 ~2.44 GiB. These are shared devices; GPU 2 was at 100% utilization in the preceding `nvidia-smi` snapshot, so free memory alone does not identify an idle device. No training or throughput benchmark was launched. CPU remains the script default, with working CUDA opt-in; no claim of CUDA speedup for these small models has been established.
+
+```bash
+# Current defaults: 24 runs, usual four seeds, 2.05M steps each.
+./scripts/run_smac_benchmark.sh --dry-run
+./scripts/run_smac_benchmark.sh
+
+# CUDA example outside the sandbox, on an allocated/available GPU:
+CUDA_VISIBLE_DEVICES=0 ./scripts/run_smac_benchmark.sh --device cuda --max-parallel 2
+```
+
+When run through Codex, native SMAC needs elevated socket access and CUDA also needs host device access. Running from a normal host terminal avoids the sandbox restrictions. CUDA is selected by `--device cuda`; `CUDA_VISIBLE_DEVICES` controls physical GPU visibility for all trainers. Resume an older five-seed suite only with its original explicit `--seeds 1 2 3 4 5` options. The four-seed defaults apply to new suites.

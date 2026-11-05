@@ -1,7 +1,7 @@
 # Operational scripts
 
 `./scripts/run_smac_benchmark.sh` runs native SMAC `3m` and `2s3z` with stock
-MAPPO/COMA/QMIX, five seeds and 2,050,000 steps each (30 jobs). It caps concurrency
+MAPPO/COMA/QMIX, seeds 1587/2398/2875/3370 and 2,050,000 steps each (24 jobs). It caps concurrency
 at three trainers and further limits it using detected CPU/memory capacity.
 Use `--dry-run`, `--max-parallel N`, `--device cuda`, or
 `--output <suite>` with the original options to resume. Completed matching runs
