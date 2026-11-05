@@ -1,5 +1,11 @@
 # Operational scripts
 
+`run_smac_baselines.py` runs stock MAPPO/COMA/QMIX on SMAC and SMAClite
+(`2s3z` by default), reuses matching completed runs, and exports learning curves
+and `auc.csv`. Use `--smoke --seeds 1` for a short integration check,
+`--dry-run` to preview, or `--output <suite>` to resume. Setup and results:
+[walkthrough 117](../docs/walkthrough-117.md).
+
 Major choices: keep launchers, plots and maintenance tools here; derive repository paths from script locations; create descriptively named experiment folders; preserve historical scientific records.
 
 All future training launches through `src/main.py` retain **only the latest

@@ -1,5 +1,10 @@
 # Extended Python MARL framework - EPyMARL
 
+Vanilla MAPPO, COMA and QMIX on SMAC/SMAClite: use
+`.venv-smac/bin/python scripts/run_smac_baselines.py --smoke --seeds 1` for
+integration checks. Setup, full-run commands and validation artifacts are in
+[walkthrough 117](docs/walkthrough-117.md).
+
 This fork augments EPyMARL MAPPO with online random-donor MACA credit. The shared
 MAPPO configuration retains the stock recurrent actors, agent-conditioned shared
 centralized critic, entropy coefficient 0.001, and reward standardization.

@@ -1,0 +1,7 @@
+# Python 3.10; includes the existing training dependencies.
+-r requirements-maca.txt
+smaclite @ git+https://github.com/uoe-agents/smaclite.git@0d6abbea1334011984ae4704a0ef7a33c36057d6
+smac @ git+https://github.com/oxwhirl/smac.git@d6aab33f76abc3849c50463a8592a84f59a5ef84
+pysc2==3.0.0
+s2clientprotocol==4.10.1.75800.0
+protobuf==3.20.3

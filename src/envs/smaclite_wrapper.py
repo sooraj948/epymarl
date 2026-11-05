@@ -20,6 +20,8 @@ class SMACliteWrapper(MultiAgentEnv):
         """Returns obss, reward, terminated, truncated, info"""
         actions = [int(act) for act in actions]
         obs, reward, terminated, truncated, info = self.env.step(actions)
+        if truncated and not terminated:
+            info = dict(info, episode_limit=True)
         return obs, reward, terminated, truncated, info
 
     def get_obs(self):
@@ -54,8 +56,7 @@ class SMACliteWrapper(MultiAgentEnv):
 
     def reset(self, seed=None, options=None):
         """Returns initial observations and info"""
-        obs = self.env.reset(seed=seed, options=options)
-        return obs, {}
+        return self.env.reset(seed=seed, options=options)
 
     def render(self):
         self.env.render()
@@ -64,4 +65,4 @@ class SMACliteWrapper(MultiAgentEnv):
         self.env.close()
 
     def seed(self, seed=None):
-        self.env.seed(seed)
+        self.env.reset(seed=seed)
