@@ -131,3 +131,16 @@ CUDA_VISIBLE_DEVICES=0 ./scripts/run_smac_benchmark.sh --device cuda --max-paral
 ```
 
 When run through Codex, native SMAC needs elevated socket access and CUDA also needs host device access. Running from a normal host terminal avoids the sandbox restrictions. CUDA is selected by `--device cuda`; `CUDA_VISIBLE_DEVICES` controls physical GPU visibility for all trainers. Resume an older five-seed suite only with its original explicit `--seeds 1 2 3 4 5` options. The four-seed defaults apply to new suites.
+
+## Active tmux benchmark (2026-11-05 22:23 UTC)
+
+User requested CPU seed parallelization and tmux. Started the real benchmark in existing session **`epymarl-maca`**, new window **`1:smac-baselines`**, with `remain-on-exit` enabled to preserve completion/error output.
+
+- Command: `./scripts/run_smac_benchmark.sh --device cpu --max-parallel 8`.
+- Actual concurrency: **7 trainers**, reduced from eight by the launcher's available-memory estimate of 16 GiB per trainer.
+- 24 jobs, seeds 1587/2398/2875/3370, both maps, all three stock algorithms, 2.05M steps each.
+- Active output: `results/smac_baselines/smac-3m+2s3z__mappo+coma+qmix__reward-norm__2050k__4seeds__20261105T222314Z_dtud8zk5`.
+- Startup confirmed seven trainer processes launched (first four 3m MAPPO seeds and first three 3m COMA seeds). Jobs run as host processes outside the sandbox, allowing native SC2 sockets.
+- Attach: `tmux attach -t epymarl-maca`, then select window 1, or `tmux select-window -t epymarl-maca:smac-baselines` from an existing tmux client.
+- Monitor `status.json`, individual logs and eventual `summary.json` in the active output directory. Curves/AUC regenerate after each completed seed. Do not start a duplicate launcher while this window is active.
+- If interrupted, resume with `./scripts/run_smac_benchmark.sh --device cpu --max-parallel 8 --output <active output above>`; completed runs will be reused.
