@@ -88,6 +88,7 @@ def plot_results(jobs, output):
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     rows = []
+    curves = {}
     tasks = sorted({(job['env'], job['map']) for job in jobs})
     fig, axes = plt.subplots(len(tasks), 2, figsize=(12, 4 * len(tasks)), squeeze=False)
     for job in jobs:
@@ -102,6 +103,7 @@ def plot_results(jobs, output):
             x, y = np.array(series['steps']), np.array(series['values'])
             if not np.isfinite(y).all():
                 raise ValueError(f'Non-finite evaluation values: {run}')
+            curves.setdefault((job['env'], job['map'], metric), []).append((job, x, y))
             axes[tasks.index((job['env'], job['map']))][column].plot(x, y, label=f"{job['method']} seed {job['seed']}")
             area = float(np.trapezoid(y, x)) if hasattr(np, 'trapezoid') else float(np.trapz(y, x))
             rows.append(dict(env=job['env'], map=job['map'], algorithm=job['method'], seed=job['seed'],
@@ -122,6 +124,56 @@ def plot_results(jobs, output):
         writer = csv.DictWriter(stream, fields)
         writer.writeheader()
         writer.writerows(rows)
+    write_auc_summary(curves, output)
+
+
+def write_auc_summary(curves, output):
+    """Aggregate seed AUCs on shared observed support; never extrapolate."""
+    seed_rows, summaries = [], []
+    for (env, map_name, metric), series in sorted(curves.items()):
+        start = max(x[0] for job, x, y in series)
+        stop = min(min(x[-1], job['budget_steps']) for job, x, y in series)
+        if stop <= start:
+            continue
+        for method in sorted({job['method'] for job, x, y in series}):
+            group = []
+            for job, x, y in series:
+                if job['method'] != method:
+                    continue
+                grid = np.unique(np.r_[start, x[(x > start) & (x < stop)], stop])
+                values = np.interp(grid, x, y)
+                area = float(np.trapezoid(values, grid)) if hasattr(np, 'trapezoid') else float(np.trapz(values, grid))
+                row = dict(env=env, map=map_name, algorithm=method, seed=job['seed'], metric=metric,
+                           first_step=int(start), last_step=int(stop), auc=area,
+                           normalized_auc=area / (stop - start), final=float(y[-1]))
+                seed_rows.append(row)
+                group.append(row)
+            summary = dict(env=env, map=map_name, algorithm=method, metric=metric,
+                           n_seeds=len(group), first_step=int(start), last_step=int(stop))
+            for field in ('auc', 'normalized_auc', 'final'):
+                values = [row[field] for row in group]
+                summary[field + '_mean'] = float(np.mean(values))
+                summary[field + '_sd'] = float(np.std(values, ddof=1)) if len(values) > 1 else None
+            summaries.append(summary)
+    seed_fields = ['env', 'map', 'algorithm', 'seed', 'metric', 'first_step', 'last_step', 'auc', 'normalized_auc', 'final']
+    summary_fields = ['env', 'map', 'algorithm', 'metric', 'n_seeds', 'first_step', 'last_step',
+                      'auc_mean', 'auc_sd', 'normalized_auc_mean', 'normalized_auc_sd', 'final_mean', 'final_sd']
+    for name, fields, data in [('auc_common_support.csv', seed_fields, seed_rows),
+                               ('auc_summary.csv', summary_fields, summaries)]:
+        with (Path(output) / name).open('w') as stream:
+            writer = csv.DictWriter(stream, fields)
+            writer.writeheader()
+            writer.writerows(data)
+    lines = ['Sample SD across completed seeds; AUC uses shared observed support, clipped to budget.',
+             'Final = last recorded evaluation. n=1 has no SD estimate. Tables refresh as seeds complete.']
+    for row in summaries:
+        def estimate(field):
+            sd = row[field + '_sd']
+            return f"{row[field + '_mean']:.6g} +/- {sd:.6g}" if sd is not None else f"{row[field + '_mean']:.6g} +/- n/a"
+        lines.append(f"{row['env']} {row['map']} {row['algorithm']} {row['metric']} n={row['n_seeds']} "
+                     f"steps=[{row['first_step']},{row['last_step']}] AUC={estimate('auc')} "
+                     f"normalized_AUC={estimate('normalized_auc')} final={estimate('final')}")
+    (Path(output) / 'auc_summary.txt').write_text('\n'.join(lines) + '\n')
 
 
 def main():

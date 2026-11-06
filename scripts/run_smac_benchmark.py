@@ -19,7 +19,8 @@ DEFAULT_SEEDS = (1587, 2398, 2875, 3370)
 
 
 def benchmark_jobs(args):
-    jobs = jobs_for(SimpleNamespace(envs=['sc2'], maps=args.maps, algorithms=['mappo', 'coma', 'qmix'],
+    jobs = jobs_for(SimpleNamespace(envs=['sc2'], maps=args.maps,
+                                    algorithms=getattr(args, 'algorithms', ['mappo', 'coma', 'qmix']),
                                     seeds=args.seeds, steps=args.steps, smoke=False))
     for job in jobs:
         command = [arg.replace('use_cuda=False', 'use_cuda=True') if args.device == 'cuda' else arg
@@ -27,6 +28,8 @@ def benchmark_jobs(args):
         # Keep sc2.yaml's prescribed logging interval; other settings match stocks.
         command = ['log_interval=50000' if arg.startswith('log_interval=') else arg for arg in command]
         command.append("env_args.game_version='4.10'")
+        if getattr(args, 'reward_mode', 'dense') == 'sparse':
+            command.extend(['env_args.reward_sparse=True', 'env_args.reward_scale=False'])
         job['command'] = command
         job['config'] = effective_config(command)
         identity = dict(config=job['config'], sc2path=os.environ.get('SC2PATH', str(ROOT / '3rdparty/StarCraftII')))
@@ -62,6 +65,9 @@ def preflight(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--maps', nargs='+', choices=['3m', '2s3z'], default=['3m', '2s3z'])
+    parser.add_argument('--algorithms', nargs='+', choices=['mappo', 'coma', 'qmix'], default=['mappo', 'coma', 'qmix'])
+    parser.add_argument('--reward-mode', choices=['dense', 'sparse'], default='dense',
+                        help='Sparse gives +1 win, -1 defeat, 0 otherwise; disables environment reward scaling')
     parser.add_argument('--seeds', nargs='+', type=int, default=list(DEFAULT_SEEDS))
     parser.add_argument('--steps', type=int, default=2050000)
     parser.add_argument('--max-parallel', type=int, default=3)
@@ -72,12 +78,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.steps <= 0 or args.max_parallel <= 0:
         parser.error('--steps and --max-parallel must be positive')
-    if len(set(args.seeds)) != len(args.seeds) or len(set(args.maps)) != len(args.maps):
-        parser.error('Maps and seeds must be unique')
+    if (len(set(args.seeds)) != len(args.seeds) or len(set(args.maps)) != len(args.maps)
+            or len(set(args.algorithms)) != len(args.algorithms)):
+        parser.error('Maps, algorithms and seeds must be unique')
     jobs = benchmark_jobs(args)
     snapshot = resources()
     parallel = min(len(jobs), pool_limit(snapshot, args.max_parallel))
-    description = describe_jobs(jobs, ['smac-' + '+'.join(args.maps)])
+    task_name = 'smac-' + ('sparse-' if args.reward_mode == 'sparse' else '') + '+'.join(args.maps)
+    description = describe_jobs(jobs, [task_name])
     output = resolve_result_path(args.output) if args.output else create_run_directory(
         ROOT / 'results/smac_baselines', description, dry_run=True)
     print(f'{len(jobs)} runs; {args.steps:,} steps/run; {parallel} concurrent trainers; device={args.device}')

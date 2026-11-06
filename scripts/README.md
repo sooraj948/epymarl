@@ -1,5 +1,11 @@
 # Operational scripts
 
+Sparse MAPPO on both SMAC maps: `./scripts/run_smac_benchmark.sh --algorithms mappo
+--reward-mode sparse --steps 4000000 --device cpu --max-parallel 4` (one shell
+command). Uses the usual four seeds, +1/-1 terminal rewards with environment
+scaling disabled, and stock learner reward standardization. Curves, per-seed
+AUCs and `auc_summary.{csv,txt}` (mean/sample SD) regenerate after completed seeds.
+
 `./scripts/run_smac_benchmark.sh` runs native SMAC `3m` and `2s3z` with stock
 MAPPO/COMA/QMIX, seeds 1587/2398/2875/3370 and 2,050,000 steps each (24 jobs). It caps concurrency
 at three trainers and further limits it using detected CPU/memory capacity.

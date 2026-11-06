@@ -7,6 +7,7 @@
 - Keep all intermediate progress and takeover instructions in this document, per user request.
 - Smoke tests precede full training. Launchers belong in `scripts/`; output naming uses `experiment_paths` and plots/AUC are generated automatically.
 - Full benchmark entry point: `scripts/run_smac_benchmark.sh`; native SMAC `3m`/`2s3z`, usual seeds 1587/2398/2875/3370, equal 2.05M-step budgets, stock learning settings, bounded process pool. Four RTX A5500 GPUs are verified usable outside the sandbox; CUDA remains explicit because no end-to-end GPU speedup was measured. See latest correction below.
+- Sparse MAPPO campaign uses the same four seeds and both maps, 4M steps/run and **four** CPU trainers in `epymarl-maca:smac-sparse-mappo`. Sparse rewards are unscaled +1/-1 terminal rewards; stock learner reward standardization remains enabled. See latest campaign checkpoint.
 
 ## Progress
 
@@ -144,3 +145,19 @@ User requested CPU seed parallelization and tmux. Started the real benchmark in 
 - Attach: `tmux attach -t epymarl-maca`, then select window 1, or `tmux select-window -t epymarl-maca:smac-baselines` from an existing tmux client.
 - Monitor `status.json`, individual logs and eventual `summary.json` in the active output directory. Curves/AUC regenerate after each completed seed. Do not start a duplicate launcher while this window is active.
 - If interrupted, resume with `./scripts/run_smac_benchmark.sh --device cpu --max-parallel 8 --output <active output above>`; completed runs will be reused.
+
+## Active sparse MAPPO campaign (2026-11-06 00:13 UTC)
+
+User requested MAPPO on sparse-reward `3m` and `2s3z`, 4M steps each, plotting/AUC tables and tmux. User corrected concurrency to **max parallel 4**. The interrupted earlier eight-trainer launch did not create a tmux window; confirmed before launching the corrected campaign. Dense campaign remains separate.
+
+- Actual command: `./scripts/run_smac_benchmark.sh --algorithms mappo --reward-mode sparse --steps 4000000 --device cpu --max-parallel 4`.
+- Session/window: **`epymarl-maca:3`**, named **`smac-sparse-mappo`**, `remain-on-exit` enabled.
+- Output: `results/smac_baselines/smac-sparse-3m+2s3z__mappo__reward-norm__4m__4seeds__20261106T001320Z_sv18_6im`.
+- Eight jobs total, seeds **1587/2398/2875/3370** on both maps. Four trainers launched; 3m seeds run first, then 2s3z seeds fill freed slots. Up to 40 SC2 worker instances, CPU-only, one BLAS/OpenMP thread per trainer.
+- Environment: `reward_sparse=True`, `reward_scale=False`, terminal win +1, defeat -1, other steps/timeouts 0. No damage/kill shaping. Stock MAPPO reward standardization remains enabled; logged evaluation rewards are raw environment rewards. Other learning hyperparameters unchanged, ten rollout workers, greedy 100-episode evaluations every 50k steps, latest checkpoints saved.
+- Launcher now accepts `--algorithms` and `--reward-mode`; effective configs include sparse flags in run identity and output names identify sparse mode. Matching completed jobs are reused and changed-config resumes are rejected.
+- Outputs after each completed run and at exit: `learning_curves.png`, existing per-seed `auc.csv`, new `auc_common_support.csv`, `auc_summary.csv` and human-readable `auc_summary.txt`. Summary tables report raw and interval-normalized AUC plus last evaluation value, mean and **sample SD** across completed seeds, for return and win rate. Integration uses linear interpolation on common observed support within each map/metric, clipped to training budget, without extrapolation. Single-seed SD is unavailable. Tables are partial until all seeds finish; common support can change as seeds finish.
+- Regression checks before launch: **7 passed** (`tests/test_smac_benchmark.py` and `tests/test_smac_baselines.py`). Added sparse/dense identity and stock-batch checks, plus numerical common-support AUC/sample-SD coverage. Dry run verified eight sparse MAPPO commands. Task-specific whitespace checks passed.
+- Existing unrelated MACA/SMAC development changes in `src/run.py`, runners and other files were inspected only to confirm vanilla compatibility, and not staged or reverted.
+
+Attach with `tmux attach -t epymarl-maca` and select window 3, or `tmux select-window -t epymarl-maca:smac-sparse-mappo` from a tmux client. To resume after interruption, use the exact command above plus `--output <sparse output path>`. Do not start duplicate campaigns while the window is active.
