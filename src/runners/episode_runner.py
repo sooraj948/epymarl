@@ -123,6 +123,11 @@ class EpisodeRunner:
             self.batch, t_ep=self.t, t_env=self.t_env, test_mode=test_mode
         )
         self.batch.update({"actions": actions}, ts=self.t)
+        if "battle_won" in self.batch.scheme:
+            self.batch.update(
+                {"battle_won": [(int(bool(env_info.get("battle_won", False))),)]},
+                mark_filled=False,
+            )
 
         cur_stats = self.test_stats if test_mode else self.train_stats
         cur_returns = self.test_returns if test_mode else self.train_returns

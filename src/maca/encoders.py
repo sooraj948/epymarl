@@ -206,6 +206,52 @@ class StateActionOccupancyEncoder(BaseTrajectoryEncoder):
         return np.concatenate(signatures)
 
 
+class SMACBehaviourEncoder(BaseTrajectoryEncoder):
+    """Fixed-length per-agent behavioral signature for SMAC and SMAClite episodes."""
+
+    def __init__(self, obs_dim_flat: int, action_dim: int):
+        self.obs_dim_flat = int(obs_dim_flat)
+        self.action_dim = int(action_dim)
+
+    @property
+    def per_agent_dim(self) -> int:
+        return self.action_dim + 2 * self.obs_dim_flat + 2
+
+    def _create_behavioral_signature(self, trajectory: List[Tuple], agent_id: int, config: MACAConfig) -> np.ndarray:
+        if not trajectory:
+            return np.zeros(self.per_agent_dim, dtype=np.float32)
+        action_hist = np.zeros(self.action_dim, dtype=np.float32)
+        obs_list = []
+        alive_flags = []
+        for obs, action in trajectory:
+            obs_arr = np.asarray(obs, dtype=np.float32).ravel()
+            a = int(action[0]) if isinstance(action, (np.ndarray, list)) else int(action)
+            if 0 <= a < self.action_dim:
+                action_hist[a] += 1.0
+            # In SMAC and SMAClite, action 0 (no-op) is only legal when dead,
+            # and dead agents receive an all-zero observation vector.
+            alive = float(a != 0 and np.any(obs_arr != 0))
+            alive_flags.append(alive)
+            obs_list.append(obs_arr)
+        action_hist /= float(len(trajectory))
+        obs_stack = np.stack(obs_list, axis=0)
+        alive_mask = np.asarray(alive_flags, dtype=np.float32)
+        if alive_mask.sum() > 0:
+            mean_obs = (obs_stack * alive_mask[:, None]).sum(axis=0) / alive_mask.sum()
+        else:
+            mean_obs = np.zeros(self.obs_dim_flat, dtype=np.float32)
+        final_obs = obs_stack[-1].astype(np.float32, copy=True)
+        alive_stats = np.array([alive_mask.mean(), alive_mask[-1]], dtype=np.float32)
+        return np.concatenate([action_hist, mean_obs, final_obs, alive_stats]).astype(np.float32)
+
+    def encode_per_agent(self, episode_trajectories: List[List[Tuple]], n_agents: int, config: MACAConfig) -> List[np.ndarray]:
+        return [self._create_behavioral_signature(episode_trajectories[i], i, config)
+                for i in range(n_agents)]
+
+    def encode(self, episode_trajectories: List[List[Tuple]], n_agents: int, config: MACAConfig) -> np.ndarray:
+        return np.concatenate(self.encode_per_agent(episode_trajectories, n_agents, config))
+
+
 class TerminalGoalEncoder:
     """Per-agent terminal position followed by factual remaining-food coordinates.
 

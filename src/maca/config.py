@@ -98,6 +98,7 @@ class MACAConfig:
     
     # Observation dimensions (computed from env)
     obs_dim_flat: int = 12  # (N_FOOD * 3) + (N_AGENTS * 3) for LBF
+    global_critic_state: bool = False  # centralized critic input is full-sight observations
     action_dim: int = 6  # LBF has 6 actions
 
     # Algorithm & MAPPO / PPO Hyperparameters
@@ -146,3 +147,23 @@ class MACAConfig:
             n_food=n_food,
             obs_dim_flat=obs_dim_flat
         )
+
+    @classmethod
+    def from_smac(cls, smac_env: str, smac_env_args: dict, n_agents: int,
+                  action_dim: int, obs_dim_flat: int, state_dim: int, max_ep_len: int):
+        map_name = str(smac_env_args["map_name"])
+        clean_env_args = {k: v for k, v in smac_env_args.items() if k != "seed"}
+        c = cls(
+            env_name=f"{smac_env}:{map_name}",
+            grid_size=0,
+            n_agents=int(n_agents),
+            n_food=0,
+            max_ep_len=int(max_ep_len),
+            obs_dim_flat=int(obs_dim_flat),
+            action_dim=int(action_dim),
+        )
+        c.env_family = "smac"
+        c.smac_env = str(smac_env)
+        c.smac_env_args = clean_env_args
+        c.state_dim = int(state_dim)
+        return c

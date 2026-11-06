@@ -192,6 +192,12 @@ class ParallelRunner:
                     env_terminated = False
                     if data["terminated"]:
                         final_env_infos.append(data["info"])
+                        if "battle_won" in self.scheme:
+                            self.batch.update(
+                                {"battle_won": [(int(bool(data["info"].get("battle_won", False))),)]},
+                                bs=idx,
+                                mark_filled=False,
+                            )
                     if data["terminated"] and not data["info"].get(
                         "episode_limit", False
                     ):

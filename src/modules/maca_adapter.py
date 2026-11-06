@@ -23,6 +23,7 @@ from maca.credit_pipelines import (
 )
 from maca.density import PassthroughDensityEstimator
 from maca.encoders import StateActionOccupancyEncoder
+from maca.env_adapters import LBFEnvAdapter, SMACEnvAdapter
 from maca.reducers import TrajectoryReturnRegressor
 from maca.shaper import CounterfactualRewardShaper
 from maca.trajectory_logging import to_jsonable
@@ -100,8 +101,9 @@ class EPyMARLScorer(FrozenPPOScorer):
         rewards = (np.asarray(team_rewards, dtype=np.float64) - self.reward_mean) / self.reward_std
         return super().advantage_score(states, rewards, bootstrap_state=bootstrap_state)
 
-    def trajectory_score(self, states, team_rewards):
-        """Score in critic units; optional sign decisions use raw returns."""
+    def trajectory_score(self, states, team_rewards, is_win=None):
+        """Score in critic units; optional sign decisions use raw returns or win outcome."""
+        won = (float(np.sum(team_rewards)) > 0) if is_win is None else bool(is_win)
         if self.config.score_kind in {"initial_td_mean", "cumulative_value_mean"}:
             if team_rewards is None:
                 raise ValueError("Value/reward scoring requires the environment reward sequence")
@@ -110,19 +112,33 @@ class EPyMARLScorer(FrozenPPOScorer):
             value = (cumulative_value_mean_score(values, rewards)
                      if self.config.score_kind == "cumulative_value_mean"
                      else initial_td_mean_score(values, rewards, self.config.gamma))
-            return -value if self.config.return_sign_switch and float(np.sum(team_rewards)) <= 0 else value
+            return -value if self.config.return_sign_switch and not won else value
         if self.config.score_kind == "mean_value":
             value = float(np.mean(self.values(states)))
-            if self.config.return_sign_switch and float(np.sum(team_rewards)) <= 0:
+            if self.config.return_sign_switch and not won:
                 value = -value
             return value
         value = self.advantage_score(states, team_rewards)
-        if self.config.return_sign_switch and float(np.sum(team_rewards)) > 0:
+        if self.config.return_sign_switch and won:
             value = -value
         return value
 
     def values(self, states):
-        if has_limited_sight(self.config.env_name) and any("critic_obs" not in state for state in states):
+        if getattr(self.config, "env_family", "lbf") == "smac":
+            critic_states = np.asarray([state["critic_state"] for state in states], dtype=np.float32)
+            device = next(iter(self.critic.parameters())).device
+            values_batch = EpisodeBatch(
+                {"state": {"vshape": self.config.state_dim}},
+                {}, 1, len(states), device=device,
+            )
+            values_batch.update({"state": torch.as_tensor(
+                critic_states.reshape(1, len(states), self.config.state_dim), device=device,
+            )})
+            with torch.no_grad():
+                values = self.critic(values_batch)[0, :, :, 0].mean(dim=-1)
+            return values.cpu().numpy()
+        if (has_limited_sight(self.config.env_name) and not self.config.global_critic_state
+                and any("critic_obs" not in state for state in states)):
             raise ValueError("Limited-sight critic scoring requires recorded observations")
         observations = np.asarray([
             state["critic_obs"] if "critic_obs" in state else observations_from_state(state, self.config)
@@ -172,7 +188,7 @@ class MACAAdapter:
         c.online_critic_score = c.mean_advantage_score = c.gae_advantage_score = True
         c.online_critic_score = not bool(args.maca.get("teacher_checkpoint"))
         c.negate_mean_advantage_score = c.occupancy_goal_input = True
-        c.occupancy_level_input = True
+        c.occupancy_level_input = (args.env == "gymma")
         c.centralized_critic, c.shared_critic = True, args.critic_type == "cv_critic"
 
     def _make_scorer(self, critic, config):
@@ -185,26 +201,15 @@ class MACAAdapter:
         if args.standardise_returns:
             raise ValueError("MACA currently requires standardise_returns=False")
         self._validate_algorithm(args)
-        if args.env != "gymma" or args.env_args.get("pretrained_wrapper"):
-            raise ValueError("MACA currently supports native full-sight LBF through gymma")
-        allowed_env = {"key", "time_limit", "pretrained_wrapper", "seed"}
-        if set(args.env_args) - allowed_env:
-            raise ValueError("Additional environment constructor settings are not supported by the MACA donor bank")
-        key = args.env_args["key"]
-        match = re.fullmatch(r"(?:lbforaging:)?Foraging-(?:\d+s-)?(\d+)x(\d+)-(\d+)p-(\d+)f(?:-coop)?-v3", key)
-        if match is None or match[1] != match[2]:
-            raise ValueError("MACA requires a square native Foraging v3 task")
-        self.config = c = MACAConfig.from_env_name(key)
-        self.limited_sight = has_limited_sight(key)
-        if self.limited_sight and "maca_board" not in scheme:
-            raise ValueError("Limited-sight MACA requires training-only maca_board rollout data")
-        c.seed, c.gamma = args.seed, args.gamma
-        c.max_ep_len = int(args.env_args["time_limit"])
-        c.n_agents, c.action_dim, c.batch_size = args.n_agents, args.n_actions, args.batch_size
-        if (c.n_agents != int(match[3]) or c.action_dim != 6
-                or scheme["obs"]["vshape"] != c.obs_dim_flat
-                or scheme["state"]["vshape"] != c.n_agents * c.obs_dim_flat):
-            raise ValueError("MACA environment dimensions do not match native LBF observations")
+        if args.env == "gymma":
+            self.env_adapter = LBFEnvAdapter(args, scheme, state_from_observations, state_from_board)
+        elif args.env in {"sc2", "smaclite"}:
+            self.env_adapter = SMACEnvAdapter(args, scheme)
+        else:
+            raise ValueError("MACA currently supports native full-sight LBF through gymma or SMAC/SMAClite")
+        self.is_smac = self.env_adapter.is_smac
+        self.config = c = self.env_adapter.config
+        self.limited_sight = self.env_adapter.limited_sight
         allowed = self.options
         if set(args.maca) - allowed:
             raise ValueError(f"Unknown MACA settings: {sorted(set(args.maca) - allowed)}")
@@ -224,7 +229,9 @@ class MACAAdapter:
             raise ValueError("score_kind must be negative_mean_gae, mean_value, initial_td_mean or cumulative_value_mean")
         if not isinstance(c.return_sign_switch, bool):
             raise ValueError("return_sign_switch must be a boolean")
-        if c.return_sign_switch and not c.shape_nonperfect:
+        if self.is_smac:
+            self.env_adapter.validate_post_config()
+        elif c.return_sign_switch and not c.shape_nonperfect:
             raise ValueError("return_sign_switch requires shape_nonperfect=True")
         if c.counterfactual_mode == "true" and (policy_mac is None or args.mac != "basic_mac"
                                                 or args.action_selector != "soft_policies"):
@@ -249,11 +256,12 @@ class MACAAdapter:
         self.reward_standardization = args.maca.get("reward_standardization", "environment")
         self.output = Path(args.local_results_path) / "maca" / args.unique_token
         self.output.mkdir(parents=True, exist_ok=True)
-        c.random_donor_bank = (str(self.output / "random_donors.json")
-                               if c.counterfactual_mode == "splice" else None)
+        self.env_adapter.configure_donor_bank(self.output)
         self.logger = logger
         self.episodes = 0
         self.returns = deque(maxlen=100)
+        if self.is_smac:
+            self.wins = deque(maxlen=100)
         self.last_ledgers = []
         self.rng = (
             np.random.RandomState(args.seed + 4_000_003).get_state(),
@@ -261,18 +269,7 @@ class MACAAdapter:
             random.Random(args.seed + 4_000_003).getstate(),
         )
         with self.isolated_rng():
-            # Validate the task before generating the donor cache.
-            ensure_lbf_task(key)
-            env = gym.make(key)
-            try:
-                obs, _ = env.reset(seed=c.seed)
-                if not self.limited_sight:
-                    if env.unwrapped.sight < c.grid_size:
-                        raise ValueError("Unspecified limited-sight LBF task")
-                    state_from_observations(obs, c)
-            finally:
-                env.close()
-            encoder = StateActionOccupancyEncoder(c.grid_size, c.action_dim)
+            encoder = self.env_adapter.probe_and_make_encoder()
             reducer = TrajectoryReturnRegressor(
                 encoder.joint_dim(c.n_agents) + occupancy_goal_context_dim(c),
                 lr=c.mixer_lr, epochs=c.mixer_epochs, batch_size=c.mixer_batch_size, seed=c.seed,
@@ -310,8 +307,12 @@ class MACAAdapter:
             except (OSError, subprocess.CalledProcessError):
                 return None
         versions = {}
-        for name in ("torch", "numpy", "gymnasium", "lbforaging", "scikit-learn", "sacred"):
-            versions[name] = importlib.metadata.version(name)
+        for name in ("torch", "numpy", "gymnasium", "lbforaging", "smac", "smaclite", "pysc2", "scikit-learn", "sacred"):
+            try:
+                versions[name] = importlib.metadata.version(name)
+            except importlib.metadata.PackageNotFoundError:
+                if name in ("torch", "numpy", "gymnasium", "scikit-learn", "sacred"):
+                    raise
         manifest = {
             **self._manifest_details(args),
             "python": sys.version,
@@ -324,7 +325,8 @@ class MACAAdapter:
     def _manifest_details(self, args):
         return {
             "board_source": "privileged_rollout_channel" if self.limited_sight else "full_sight_observations",
-            "critic_input_source": "recorded_observations" if self.limited_sight else "reconstructed_full_sight_observations",
+            "critic_input_source": ("recorded_observations" if self.limited_sight and not self.config.global_critic_state
+                                    else "reconstructed_full_sight_observations"),
             "variant": ("frozen_native_true_cf" if args.maca.get("teacher_checkpoint")
                         else "online_native_true_cf" if self.config.counterfactual_mode == "true"
                         else "online_random_donor_splice"), "policy_advantages": "epymarl_nstep",
@@ -381,20 +383,10 @@ class MACAAdapter:
                 length = count - 1
                 if length > c.max_ep_len or bool(batch["terminated"][b, :length - 1].any()):
                     raise ValueError("MACA received an invalid episode boundary")
-                obs = batch["obs"][b, :count].detach().cpu().numpy()
-                if not np.array_equal(batch["state"][b, :count].detach().cpu().numpy(), obs.reshape(count, -1)):
-                    raise ValueError("MACA critic expects concatenated native observations as global state")
                 actions = batch["actions"][b, :length, :, 0].detach().cpu().numpy()
                 if (actions < 0).any() or (actions >= c.action_dim).any():
                     raise ValueError("Invalid requested LBF action")
-                if self.limited_sight:
-                    boards = batch["maca_board"][b, :count].detach().cpu().numpy()
-                    states = [state_from_board(board, o, c) for board, o in zip(boards, obs)]
-                    # Only MACA's occupancy representation gets global coordinates.
-                    occupancy_obs = np.asarray([observations_from_state(state, c) for state in states])
-                else:
-                    states = [state_from_observations(o, c) for o in obs]
-                    occupancy_obs = obs
+                states, occupancy_obs, won = self.env_adapter.extract_episode(batch, b, count)
                 trajectories = [[(occupancy_obs[t, i].copy(), int(actions[t, i])) for t in range(length)]
                                 for i in range(c.n_agents)]
                 rewards = batch["reward"][b, :length, 0].detach().cpu().numpy()
@@ -403,13 +395,24 @@ class MACAAdapter:
                 env_return = float(rewards.sum())
                 self.returns.append(env_return)
                 running_avg = float(np.mean(self.returns))
+                if self.is_smac:
+                    self.wins.append(float(won))
+                    gating_avg = float(np.mean(self.wins))
+                    return_std = float(np.std(self.returns)) if len(self.returns) >= 2 else 0.0
+                    return_scale = return_std if return_std > 1e-8 else 1.0
+                    extra_process_kwargs = {"is_win": won}
+                else:
+                    gating_avg = running_avg
+                    return_scale = 1.0
+                    extra_process_kwargs = {}
                 credit, ledger = self.pipeline.process(
                     self.episodes, trajectories, states[:-1], states[-1], env_return,
-                    running_avg, None, None, None, self.policy_mac, team_rewards=rewards,
+                    gating_avg, None, None, None, self.policy_mac, team_rewards=rewards,
+                    **extra_process_kwargs,
                 )
-                fraction = (float(running_avg > c.beta_threshold) if c.beta_ramp == 0 else
-                            float(np.clip((running_avg - c.beta_threshold) / c.beta_ramp, 0, 1)))
-                weight = c.beta * fraction
+                fraction = (float(gating_avg > c.beta_threshold) if c.beta_ramp == 0 else
+                            float(np.clip((gating_avg - c.beta_threshold) / c.beta_ramp, 0, 1)))
+                weight = c.beta * fraction * return_scale
                 for i in range(c.n_agents):
                     agent_rewards = self.pipeline.shaper.spread_reward(
                         rewards, float(credit[i]), mode="uniform", dynamic_beta=weight,
@@ -421,6 +424,8 @@ class MACAAdapter:
                     applied_credit=(np.asarray(credit) * weight).tolist(),
                     reward_mean=self.pipeline.frozen.reward_mean,
                     reward_std=self.pipeline.frozen.reward_std,
+                    **({"battle_won": bool(won), "running_win_rate": gating_avg, "return_scale": return_scale}
+                       if self.is_smac else {}),
                 )
                 ledgers.append(ledger)
                 self.episodes += 1
@@ -444,7 +449,7 @@ class MACAAdapter:
 
     def state_dict(self):
         excluded = {"config", "frozen", "encoder", "reducer", "density", "shaper", "buffer"}
-        return copy.deepcopy({
+        result = copy.deepcopy({
             "version": 1,
             "standardise_rewards": self.standardise_rewards,
             "reward_standardization": self.reward_standardization,
@@ -457,6 +462,9 @@ class MACAAdapter:
             "mixer": self.pipeline.reducer.net.state_dict() if self.pipeline.mixer else None,
             "mixer_rng": self.pipeline.reducer._generator.get_state() if self.pipeline.mixer else None,
         })
+        if self.is_smac:
+            result["wins"] = list(self.wins)
+        return result
 
     def load_state_dict(self, state):
         expected = {k: v for k, v in vars(self.config).items() if k != "random_donor_bank"}
@@ -470,6 +478,8 @@ class MACAAdapter:
         state = copy.deepcopy(state)
         self.episodes, self.rng = state["episodes"], state["rng"]
         self.returns = deque(state["returns"], maxlen=100)
+        if self.is_smac:
+            self.wins = deque(state.get("wins", []), maxlen=100)
         self.pipeline.__dict__.update(state["pipeline"])
         self.pipeline.buffer = state["buffer"]
         self.pipeline.shaper.__dict__.update(state["shaper"])

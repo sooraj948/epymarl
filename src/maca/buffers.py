@@ -31,10 +31,12 @@ class JointEpisodeBuffer:
         self.use_jitter = use_jitter
     
     def store(self, raw_trajectories: List[List], 
-              joint_signature: np.ndarray, env_reward: float):
-        """Route episode to win or loss buffer based on reward."""
+              joint_signature: np.ndarray, env_reward: float,
+              is_win: Optional[bool] = None):
+        """Route episode to win or loss buffer based on outcome or reward."""
         record = EpisodeRecord(raw_trajectories, joint_signature, env_reward)
-        if env_reward > 0:
+        won = (env_reward > 0) if is_win is None else bool(is_win)
+        if won:
             self.win_buffer.append(record)
         else:
             self.loss_buffer.append(record)

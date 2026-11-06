@@ -20,12 +20,13 @@ ORACLE_ROLLOUTS = 3
 MIXER_MIN_EPISODES = 50
 
 
-def shaping_eligible(config, env_return, final_state):
+def shaping_eligible(config, env_return, final_state, is_win=None):
     if getattr(config, "shape_nonperfect", False):
         # A fully cleared board is a perfect win even if float32 normalized
         # rewards sum to slightly less than 1. Partial boards use strict R < 1.
         return bool(env_return < 1 and np.any(np.asarray(final_state["food_grid"]) > 0))
-    return bool(env_return <= 0 or getattr(config, "shape_wins", False))
+    won = (env_return > 0) if is_win is None else bool(is_win)
+    return bool((not won) or getattr(config, "shape_wins", False))
 
 
 class StdScaledScorer:
@@ -191,20 +192,23 @@ def trajectory_gae_advantages(values, team_rewards, gamma, gae_lambda, final_val
 
 
 def occupancy_goal_context_dim(config):
-    """Size of food coordinates and optional fixed episode capabilities."""
+    """Size of food coordinates (LBF) or initial/terminal global state (SMAC)."""
+    if getattr(config, "env_family", "lbf") == "smac":
+        return 2 * int(config.state_dim)
     return 4 * config.n_food + (config.n_agents + config.n_food
                                 if getattr(config, "occupancy_level_input", False) else 0)
 
 
 def occupancy_goal_context(states, final_state, config):
-    """Food coordinates, optionally followed by factual agent/initial food levels.
-
-    Agent levels follow the occupancy block order. Food levels follow the initial
-    row-major food slots, including food subsequently collected. The whole context
-    stays factual when replacing an agent's behavior with a donor occupancy.
-    """
+    """Factual initial and terminal context held fixed during donor splicing."""
     if not states:
         raise ValueError("Goal context needs at least one pre-action state")
+    if getattr(config, "env_family", "lbf") == "smac":
+        initial = np.asarray(states[0]["critic_state"], dtype=np.float32).ravel()
+        terminal = np.asarray(final_state["critic_state"], dtype=np.float32).ravel()
+        if initial.shape != (config.state_dim,) or terminal.shape != (config.state_dim,):
+            raise ValueError("SMAC goal context state dimension mismatch")
+        return np.concatenate([initial, terminal]).astype(np.float32)
     slots = []
     for state in (states[0], final_state):
         coords = np.argwhere(np.asarray(state["food_grid"]) > 0)
@@ -418,8 +422,66 @@ class OnlinePPOScorer(FrozenPPOScorer):
 
 def load_random_trajectory_bank(config, path, require_actions=False):
     """Cache uniform joint-policy donor states/actions without disturbing training RNG."""
-    import gymnasium as gym
     path = Path(path)
+    if getattr(config, "env_family", "lbf") == "smac":
+        from envs import REGISTRY as env_REGISTRY, register_smac
+        metadata = {
+            "schema": "smac-uniform-avail-pre-action-v1",
+            "seed": config.seed,
+            "env_name": config.env_name,
+            "smac_env": config.smac_env,
+            "smac_env_args": config.smac_env_args,
+            "episodes": config.n_samples,
+            "horizon": config.max_ep_len,
+            "n_agents": config.n_agents,
+            "action_dim": config.action_dim,
+            "obs_dim_flat": config.obs_dim_flat,
+        }
+        if path.exists():
+            saved = json.loads(path.read_text())
+            episodes = saved.get("episodes", [])
+            if saved.get("metadata") == metadata and len(episodes) == config.n_samples:
+                return episodes
+            raise ValueError(f"Incompatible SMAC random trajectory bank: {path}")
+        rng = np.random.default_rng(config.seed + 3_000_003)
+        np_state, torch_state = np.random.get_state(), torch.random.get_rng_state()
+        if config.smac_env == "sc2":
+            register_smac()
+        env_kwargs = dict(config.smac_env_args)
+        env_kwargs["seed"] = config.seed + 3_000_003
+        env_kwargs["common_reward"] = True
+        env_kwargs["reward_scalarisation"] = "sum"
+        env = env_REGISTRY[config.smac_env](**env_kwargs)
+        episodes = []
+        try:
+            for episode in range(config.n_samples):
+                env.reset(seed=config.seed + 3_000_003 + episode)
+                steps = []
+                for _ in range(config.max_ep_len):
+                    obs = [np.asarray(o, dtype=np.float32).tolist() for o in env.get_obs()]
+                    avail = env.get_avail_actions()
+                    actions = []
+                    for i in range(config.n_agents):
+                        legal = np.flatnonzero(np.asarray(avail[i]))
+                        if len(legal) == 0:
+                            raise ValueError(f"SMAC agent {i} has no legal actions")
+                        actions.append(int(rng.choice(legal)))
+                    steps.append({"obs": obs, "actions": actions})
+                    _, _, terminated, truncated, _ = env.step(actions)
+                    if bool(np.all(terminated)) or bool(np.all(truncated)):
+                        break
+                episodes.append(steps)
+        finally:
+            env.close()
+            np.random.set_state(np_state)
+            torch.random.set_rng_state(torch_state)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"metadata": metadata, "episodes": episodes}))
+        temporary.replace(path)
+        return episodes
+
+    import gymnasium as gym
     metadata = {"schema": "uniform-joint-pre-action-v2", "seed": config.seed,
                 "env_name": config.env_name, "episodes": config.n_samples,
                 "horizon": config.max_ep_len, "n_agents": config.n_agents,
@@ -524,19 +586,38 @@ class CreditPipeline:
         if self.pipeline in (2, 5) and self.random_bank is not None and not config.terminal_goal_input:
             self.random_donor_trajectories = []
             self.random_donor_signatures = []
-            for donor in self.random_bank:
-                per_agent = [[] for _ in range(config.n_agents)]
-                for step in donor:
-                    # Food fields do not enter the occupancy encoder; zero food
-                    # slots preserve the native observation offsets for players.
-                    donor_state = {"food_grid": np.zeros((config.grid_size, config.grid_size)),
-                                   "players": step["players"]}
-                    donor_obs = observations_from_state(donor_state, config)
-                    for agent in range(config.n_agents):
-                        per_agent[agent].append((donor_obs[agent], int(step["actions"][agent])))
-                self.random_donor_trajectories.append(per_agent)
-                self.random_donor_signatures.append(
-                    np.concatenate(encoder.encode_per_agent(per_agent, config.n_agents, config)))
+            if getattr(config, "env_family", "lbf") == "smac":
+                zero_obs = np.zeros(config.obs_dim_flat, dtype=np.float32)
+                for donor in self.random_bank:
+                    per_agent = [[] for _ in range(config.n_agents)]
+                    for step in donor:
+                        for agent in range(config.n_agents):
+                            per_agent[agent].append((
+                                np.asarray(step["obs"][agent], dtype=np.float32),
+                                int(step["actions"][agent]),
+                            ))
+                    # Pad post-termination steps up to max_ep_len with dead steps (zero_obs, 0)
+                    # so truncating to any factual length T_win reflects post-wipeout death.
+                    for _ in range(len(donor), config.max_ep_len):
+                        for agent in range(config.n_agents):
+                            per_agent[agent].append((zero_obs.copy(), 0))
+                    self.random_donor_trajectories.append(per_agent)
+                    self.random_donor_signatures.append(
+                        np.concatenate(encoder.encode_per_agent(per_agent, config.n_agents, config)))
+            else:
+                for donor in self.random_bank:
+                    per_agent = [[] for _ in range(config.n_agents)]
+                    for step in donor:
+                        # Food fields do not enter the occupancy encoder; zero food
+                        # slots preserve the native observation offsets for players.
+                        donor_state = {"food_grid": np.zeros((config.grid_size, config.grid_size)),
+                                       "players": step["players"]}
+                        donor_obs = observations_from_state(donor_state, config)
+                        for agent in range(config.n_agents):
+                            per_agent[agent].append((donor_obs[agent], int(step["actions"][agent])))
+                    self.random_donor_trajectories.append(per_agent)
+                    self.random_donor_signatures.append(
+                        np.concatenate(encoder.encode_per_agent(per_agent, config.n_agents, config)))
             self.random_donor_signatures = np.asarray(self.random_donor_signatures, dtype=np.float32)
 
     def finish_score_batch(self):
@@ -554,9 +635,11 @@ class CreditPipeline:
         kwargs = {} if bootstrap_state is None else {"bootstrap_state": bootstrap_state}
         return self.frozen.advantage_score(states, team_rewards, **kwargs) / self.score_divisor
 
-    def target(self, states, final_state, team_rewards=None):
+    def target(self, states, final_state, team_rewards=None, is_win=None):
         if hasattr(self.frozen, "trajectory_score"):
-            return self.frozen.trajectory_score(states, team_rewards)
+            if is_win is None:
+                return self.frozen.trajectory_score(states, team_rewards)
+            return self.frozen.trajectory_score(states, team_rewards, is_win=is_win)
         if self.pipeline in (1, 2):
             return (average_pbrs_score(states, self.config) if self.config.average_pbrs_score
                     else terminal_score(final_state, self.config))
@@ -577,7 +660,8 @@ class CreditPipeline:
         return reward
 
     def process(self, ep, trajectories, states, final_state, env_return, running_avg,
-                env, initial_snapshot, initial_obs, agents, team_rewards=None, episode_score=None):
+                env, initial_snapshot, initial_obs, agents, team_rewards=None,
+                episode_score=None, is_win=None):
         c = self.config
         signatures = (self.encoder.encode_per_agent_from_state(final_state, c)
                       if self.mixer and c.terminal_goal_input else
@@ -590,7 +674,7 @@ class CreditPipeline:
         if self.score_std_scaling:
             self._score_batch_advantages.append(trajectory_gae_advantages(
                 self.frozen.values(states), team_rewards, c.gamma, c.ppo_gae_lambda))
-        raw_target = (self.target(states, final_state, team_rewards) if episode_score is None
+        raw_target = (self.target(states, final_state, team_rewards, is_win=is_win) if episode_score is None
                       else float(episode_score))
         if not np.isfinite(raw_target):
             raise ValueError("Trajectory score must be finite")
@@ -599,10 +683,11 @@ class CreditPipeline:
                            if self.score_std_scaling else self.reducer)
         prediction_before_fit = (float(scoring_reducer.transform(joint[None])[0, 0])
                                  if self.mixer and self.fit_version else None)
+        won = (env_return > 0) if is_win is None else bool(is_win)
         store_episode = self.pipeline != 3 and (self.random_bank is None or self.pipeline in (2, 5))
         if store_episode:
-            self.buffer.store(trajectories, joint, env_return)
-            record = (self.buffer.win_buffer if env_return > 0 else self.buffer.loss_buffer)[-1]
+            self.buffer.store(trajectories, joint, env_return, is_win=is_win)
+            record = (self.buffer.win_buffer if won else self.buffer.loss_buffer)[-1]
             record.states, record.final_state, record.target, record.episode = states, final_state, raw_target, ep
         losses = list(self.buffer.loss_buffer)
         wins = list(self.buffer.win_buffer)
@@ -623,7 +708,7 @@ class CreditPipeline:
             if self.random_donor_trajectories is not None:
                 self.shaper._X_loss = self.random_donor_signatures
                 self.shaper._loss_trajs = self.random_donor_trajectories
-        eligible = shaping_eligible(c, env_return, final_state)
+        eligible = shaping_eligible(c, env_return, final_state, is_win=is_win)
         ready = (not self.mixer or
                  (ep >= c.warmup_episodes and enough_episodes and getattr(self.density, "_is_fitted", False)))
         if self.random_bank is not None:
@@ -651,7 +736,7 @@ class CreditPipeline:
             ledger["critic_source"] = "online" if getattr(c, "online_critic_score", False) else "frozen"
         if hasattr(self.frozen, "trajectory_score"):
             ledger.update(score_type=c.score_kind, return_sign_switch=c.return_sign_switch,
-                          score_sign=(-1 if env_return <= 0 else 1) if c.return_sign_switch else
+                          score_sign=(-1 if not won else 1) if c.return_sign_switch else
                                      (-1 if c.score_kind == "negative_mean_gae" else 1))
         if self.score_std_scaling:
             ledger.update(unscaled_target=raw_target, score_std=self.score_std,

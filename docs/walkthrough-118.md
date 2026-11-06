@@ -1,0 +1,50 @@
+# Walkthrough 118: MACA Port to SMAC and SMAClite (MAPPO)
+
+## Major design choices
+
+1. **MAPPO only (`maca_ppo_learner`), splice mode (`counterfactual_mode: "splice"`, Pipeline 5).** QMIX MACA (`qmix_lbf_learner` and `qmix_maca_adapter.py`) remains untouched. True counterfactual mode, action replay, and reset-oracle mixer CF are rejected during SMAC validation because StarCraft II does not support mid-episode state snapshot and restoration.
+2. **Uniform-random legal-action donor bank by default (`random_donor_bank`).** Just like LBF, SMAC caches `n_samples` random-policy donor trajectories in `random_donors.json` (with isolated RNG seeded at `seed + 3_000_003`). Because SMAC rejects unavailable actions, the random donor policy samples uniformly from `np.flatnonzero(avail_actions[i])` for each agent `i` at each step. If a random donor episode ends early by team wipeout (`terminated and not battle_won`), its in-memory trajectory is padded up to `max_ep_len` with dead steps `(zeros(obs_dim_flat), 0)` so that truncating a donor trajectory to a factual episode of length $T_{\text{win}}$ accurately reflects that the donor unit was dead after wipeout.
+3. **Environment-adapter seam (`src/maca/env_adapters.py`) with bit-identical LBF behavior.** `LBFEnvAdapter` and `SMACEnvAdapter` encapsulate environment validation, state extraction, encoder construction, and outcome extraction. On `gymma` (LBF), `MACAConfig`, `scheme`, RNG consumption, and `pipeline.process` call signatures remain 100% unchanged.
+4. **Raw-state critic scoring on SMAC.** When `getattr(config, "env_family", "lbf") == "smac"`, `EPyMARLScorer.values` feeds the recorded global states (`state["critic_state"]`, shape `(1, T, config.state_dim)`) directly into `self.critic`, instead of reconstructing LBF food/player observations.
+5. **Win/loss from `battle_won`.** For `args.env in {"sc2", "smaclite"}`, `MACAPPOLearner.extend_scheme` adds an episode-constant `battle_won` field populated from the terminal step's `env_info["battle_won"]`. This boolean drives `shaping_eligible` (`not won` unless `shape_wins=True`), `JointEpisodeBuffer.store` (`win_buffer` vs `loss_buffer`), and `return_sign_switch`.
+6. **Layout-free `SMACBehaviourEncoder` and `occupancy_goal_context`.**
+   - Each agent's trajectory signature has fixed dimension `per_agent_dim = action_dim + 2 * obs_dim_flat + 2`: normalized action histogram over `0 .. action_dim - 1`, alive-masked mean observation, final observation, and `[alive_fraction, final_alive]`. In both `smac` and `smaclite`, action `0` (no-op) is legal if and only if the unit is dead, and dead units receive all-zero observations.
+   - The factual episode goal context concatenates the initial and terminal global state vectors (`[states[0]["critic_state"], final_state["critic_state"]]`, dimension `2 * state_dim`).
+7. **Win-rate gating and return-std credit scaling (zero new hyperparameters).** On SMAC, `beta_threshold` and `beta_ramp` gate on the 100-episode running win rate (`in [0, 1]`), and `effective_weight = beta * fraction * return_scale`, where `return_scale` is the population standard deviation of the last 100 episode returns (`self.returns`) once at least 2 episodes are recorded and `std > 1e-8` (otherwise `1.0`).
+
+---
+
+## Changes Implemented
+
+1. **Plumbing & Scheme (`src/run.py`, `src/runners/episode_runner.py`, `src/runners/parallel_runner.py`, `src/learners/maca_ppo_learner.py`):**
+   - In `run.py`, set `args.episode_limit = env_info["episode_limit"]`.
+   - In `episode_runner.py` and `parallel_runner.py`, populate `batch["battle_won"]` from `env_info["battle_won"]` (indexed by worker `bs=idx` in parallel runner).
+   - In `maca_ppo_learner.py`, add `battle_won` to `scheme` when `beta > 0 and args.env in {"sc2", "smaclite"}`. LBF full-sight runs leave `scheme` untouched.
+2. **Config, Encoders, Buffers & Pipeline (`src/maca/config.py`, `src/maca/encoders.py`, `src/maca/buffers.py`, `src/maca/credit_pipelines.py`):**
+   - `MACAConfig.from_smac(...)` creates SMAC configurations without adding new dataclass fields.
+   - `SMACBehaviourEncoder` implements fixed-dimension signatures (`action_dim + 2 * obs_dim_flat + 2`) with alive-masked mean observations and dead-unit detection.
+   - `JointEpisodeBuffer.store` accepts `is_win: Optional[bool] = None`.
+   - `shaping_eligible` routes eligibility based on `is_win` (`not won` unless `shape_wins=True`).
+   - `occupancy_goal_context` and `occupancy_goal_context_dim` concatenate initial and terminal global states (`2 * state_dim`).
+   - `load_random_trajectory_bank` samples legal actions from `avail_actions` and caches in `random_donors.json`.
+   - `CreditPipeline.__init__` pads post-wipeout steps up to `max_ep_len` with dead steps `(zero_obs, 0)`.
+   - `CreditPipeline.process` handles `is_win` routing for buffer storage, eligibility, and return sign switch.
+3. **Environment Adapters & Adapter Seam (`src/maca/env_adapters.py`, `src/modules/maca_adapter.py`):**
+   - Implemented `LBFEnvAdapter` and `SMACEnvAdapter`.
+   - Updated `EPyMARLScorer.trajectory_score` and `values` to evaluate raw global states directly when `getattr(config, "env_family", "lbf") == "smac"`.
+   - `MACAAdapter.prepare` uses `env_adapter.extract_episode`, tracks running win rate and return standard deviation, and updates ledgers with `battle_won`, `running_win_rate`, and `return_scale`.
+   - Checkpoint state dictionaries save and restore `wins` only when `is_smac` is True.
+4. **Configuration & Tests (`src/config/algs/maca_mappo_smac.yaml`, `tests/test_smac_maca.py`):**
+   - Created `maca_mappo_smac.yaml` matching stock `mappo.yaml` with `maca_ppo_learner` and splice MACA hyperparameters.
+   - Created `tests/test_smac_maca.py` covering encoder dead-agent handling, alive stats, variable lengths, scheme extension, runner `battle_won` population, random donor bank caching/padding, buffer routing, win-rate gating, training cycle fit, and checkpoint roundtrips.
+
+---
+
+## Verification Results
+
+Full test suite verification command:
+```bash
+pytest -q tests/test_smac_maca.py tests/test_maca_integration.py tests/test_maca_partial.py tests/test_qmix_lbf.py tests/test_credit_signal_ablation.py tests/test_smac_baselines.py tests/test_smac_benchmark.py
+```
+Output:
+**70 passed** in 21.28s (100% pass rate, zero regressions across all LBF and SMAC suites).

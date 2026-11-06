@@ -52,6 +52,8 @@ class MACAPPOLearner(PPOLearner):
     @staticmethod
     def extend_scheme(args, scheme):
         from maca.config import MACAConfig, has_limited_sight
+        if args.maca["beta"] > 0 and getattr(args, "env", "") in {"sc2", "smaclite"}:
+            scheme["battle_won"] = {"vshape": (1,), "dtype": torch.uint8, "episode_const": True}
         # Full-sight runs retain their historical scheme and reconstruction path.
         if args.maca["beta"] > 0 and has_limited_sight(args.env_args.get("key", "")):
             c = MACAConfig.from_env_name(args.env_args["key"])
