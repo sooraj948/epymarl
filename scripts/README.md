@@ -1,5 +1,12 @@
 # Operational scripts
 
+`./scripts/run_smac_maca.sh` runs MACA (`counterfactual_mode=splice`,
+`score_kind=cumulative_value_mean`) on native SMAC `3m` and `2s3z` across both
+dense (2.05M steps) and sparse (+1/-1 terminal, 4M steps) reward variants using
+seeds 1587/2398/2875/3370 (16 jobs). Supports `--tmux`, `--start-at HH:MM`,
+`--delay 2h30m`, and `--wait-for-baselines`, and automatically overlays completed
+vanilla MAPPO baselines in `learning_curves.png` and `auc_summary.{csv,txt}`.
+
 Sparse MAPPO on both SMAC maps: `./scripts/run_smac_benchmark.sh --algorithms mappo
 --reward-mode sparse --steps 4000000 --device cpu --max-parallel 4` (one shell
 command). Uses the usual four seeds, +1/-1 terminal rewards with environment

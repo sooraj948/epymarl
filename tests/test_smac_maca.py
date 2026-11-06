@@ -400,3 +400,61 @@ def test_smac_maca_training_cycle_and_checkpoint_roundtrip(tmp_path):
     assert list(model_loaded.adapter.wins) == list(model.adapter.wins)
     assert model_loaded.adapter.pipeline.fit_version == model.adapter.pipeline.fit_version
 
+
+def test_smac_maca_launcher_jobs_and_schedule(tmp_path):
+    """run_smac_maca.py builds dense+sparse splice cumulative_value_mean jobs and parses schedules."""
+    from datetime import datetime
+    import subprocess
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import run_smac_maca as launcher
+
+    assert launcher.parse_duration_seconds("90m") == 5400.0
+    assert launcher.parse_duration_seconds("2h30m") == 9000.0
+    now = datetime(2026, 11, 5, 18, 30, 0)
+    assert launcher.parse_start_at("23:15", now=now) == datetime(2026, 11, 5, 23, 15, 0)
+    assert launcher.parse_start_at("02:00", now=now) == datetime(2026, 11, 6, 2, 0, 0)
+
+    args = SimpleNamespace(
+        maps=["3m", "2s3z"],
+        reward_modes=["dense", "sparse"],
+        seeds=list(launcher.DEFAULT_SEEDS),
+        dense_steps=2050000,
+        sparse_steps=4000000,
+        steps=None,
+        device="cpu",
+        beta=0.1,
+        beta_threshold=-0.01,
+        beta_ramp=0.35,
+        score_kind="cumulative_value_mean",
+        counterfactual_mode="splice",
+        return_sign_switch=False,
+        reward_standardization="environment",
+    )
+    jobs = launcher.maca_jobs(args)
+    assert len(jobs) == 16
+    assert len({j["key"] for j in jobs}) == 16
+    dense = [j for j in jobs if j["reward_mode"] == "dense"]
+    sparse = [j for j in jobs if j["reward_mode"] == "sparse"]
+    assert len(dense) == 8 and all(j["budget_steps"] == 2050000 for j in dense)
+    assert len(sparse) == 8 and all(j["budget_steps"] == 4000000 for j in sparse)
+    for j in jobs:
+        cfg = j["config"]
+        assert cfg["learner"] == "maca_ppo_learner"
+        assert cfg["maca"]["counterfactual_mode"] == "splice"
+        assert cfg["maca"]["score_kind"] == "cumulative_value_mean"
+        assert cfg["maca"]["return_sign_switch"] is False
+        assert cfg["env_args"]["game_version"] == "4.10"
+        if j["reward_mode"] == "sparse":
+            assert cfg["env_args"]["reward_sparse"] is True
+            assert cfg["env_args"]["reward_scale"] is False
+
+    result = subprocess.run(
+        [str(ROOT / "scripts/run_smac_maca.sh"), "--dry-run", "--delay", "2h"],
+        cwd=tmp_path, capture_output=True, text=True, check=True,
+    )
+    assert "16 MACA runs" in result.stdout
+    assert "# Scheduled delay: 7200s" in result.stdout
+    assert result.stdout.count("--config=maca_mappo_smac") == 16
+
+

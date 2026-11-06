@@ -36,7 +36,11 @@
    - Checkpoint state dictionaries save and restore `wins` only when `is_smac` is True.
 4. **Configuration & Tests (`src/config/algs/maca_mappo_smac.yaml`, `tests/test_smac_maca.py`):**
    - Created `maca_mappo_smac.yaml` matching stock `mappo.yaml` with `maca_ppo_learner` and splice MACA hyperparameters.
-   - Created `tests/test_smac_maca.py` covering encoder dead-agent handling, alive stats, variable lengths, scheme extension, runner `battle_won` population, random donor bank caching/padding, buffer routing, win-rate gating, training cycle fit, and checkpoint roundtrips.
+   - Created `tests/test_smac_maca.py` covering encoder dead-agent handling, alive stats, variable lengths, scheme extension, runner `battle_won` population, random donor bank caching/padding, buffer routing, win-rate gating, training cycle fit, checkpoint roundtrips, and the SMAC MACA launcher.
+5. **Launcher & Scheduling (`scripts/run_smac_maca.py`, `scripts/run_smac_maca.sh`):**
+   - Runs 16 MACA jobs (`counterfactual_mode=splice`, `score_kind=cumulative_value_mean`, `return_sign_switch=False`, `beta=0.1`, `beta_ramp=0.35`, `beta_threshold=-0.01`) on `3m` and `2s3z` across both **dense** (2.05M steps) and **sparse** (`reward_sparse=True`, `reward_scale=False`, 4M steps) reward variants over seeds `1587, 2398, 2875, 3370`.
+   - Automatically reuses completed vanilla `mappo` baselines from `results/sacred/mappo/<map>` in `learning_curves.png` and `auc_summary.{csv,txt}` (plus `dense/` and `sparse/` subfolders).
+   - Supports `--tmux`, `--start-at "HH:MM"`, `--delay "2h30m"`, and `--wait-for-baselines`.
 
 ---
 
@@ -47,5 +51,6 @@ Full test suite verification command:
 pytest -q tests/test_smac_maca.py tests/test_maca_integration.py tests/test_maca_partial.py tests/test_qmix_lbf.py tests/test_credit_signal_ablation.py tests/test_smac_baselines.py tests/test_smac_benchmark.py
 ```
 Output:
-**70 passed** in 21.28s (100% pass rate, zero regressions across all LBF and SMAC suites).
+**71 passed** (100% pass rate, zero regressions across all LBF and SMAC suites).
+
 
