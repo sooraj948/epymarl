@@ -53,4 +53,19 @@ pytest -q tests/test_smac_maca.py tests/test_maca_integration.py tests/test_maca
 Output:
 **71 passed** (100% pass rate, zero regressions across all LBF and SMAC suites).
 
+---
+
+## Scheduled Tmux Campaign (2026-11-05 18:36 CST / 2026-11-06 00:36 UTC)
+
+- **Command:** `./scripts/run_smac_maca.sh --tmux --start-at "22:00" --max-parallel 4`
+- **Tmux Window:** `epymarl-maca:4` (`smac-maca-cumv`, `remain-on-exit on`)
+- **Scheduled Start Time:** `2026-11-05 22:00:00` local time
+- **Launcher Log:** `results/smac_maca/launch_smac_maca_20261105T183608_32gt8rsr.log`
+- **Output Directory:** `results/smac_maca/smac-dense+sparse-3m+2s3z__maca-splice-cumv-b0p1__reward-norm__2050k-4m__4seeds__20261106T003610Z_ji71g1il`
+- **Resume Command (if interrupted):**
+  ```bash
+  ./scripts/run_smac_maca.sh --tmux --max-parallel 4 --output results/smac_maca/smac-dense+sparse-3m+2s3z__maca-splice-cumv-b0p1__reward-norm__2050k-4m__4seeds__20261106T003610Z_ji71g1il
+  ```
+
+
 
