@@ -399,3 +399,4 @@ def test_smac_maca_training_cycle_and_checkpoint_roundtrip(tmp_path):
     assert model_loaded.adapter.episodes == 52
     assert list(model_loaded.adapter.wins) == list(model.adapter.wins)
     assert model_loaded.adapter.pipeline.fit_version == model.adapter.pipeline.fit_version
+

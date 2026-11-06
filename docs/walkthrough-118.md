@@ -48,3 +48,4 @@ pytest -q tests/test_smac_maca.py tests/test_maca_integration.py tests/test_maca
 ```
 Output:
 **70 passed** in 21.28s (100% pass rate, zero regressions across all LBF and SMAC suites).
+

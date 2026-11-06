@@ -137,3 +137,4 @@ class SMACEnvAdapter:
         states = [{"critic_state": critic_state[t].copy()} for t in range(count)]
         won = bool(int(batch["battle_won"][b, 0].item()))
         return states, obs, won
+
