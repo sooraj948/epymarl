@@ -48,7 +48,7 @@ class SMACWrapper(MultiAgentEnv):
     def reset(self, seed=None, options=None):
         """Returns initial observations and info"""
         if seed is not None:
-            self.env.seed(seed)
+            self.env._seed = seed
         obss, _ = self.env.reset()
         return obss, {}
 
@@ -59,7 +59,10 @@ class SMACWrapper(MultiAgentEnv):
         self.env.close()
 
     def seed(self, seed=None):
-        self.env.seed(seed)
+        if seed is None:
+            return self.env.seed()
+        self.env._seed = seed
+        return seed
 
     def save_replay(self):
         self.env.save_replay()

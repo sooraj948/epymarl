@@ -51,21 +51,27 @@ Full test suite verification command:
 pytest -q tests/test_smac_maca.py tests/test_maca_integration.py tests/test_maca_partial.py tests/test_qmix_lbf.py tests/test_credit_signal_ablation.py tests/test_smac_baselines.py tests/test_smac_benchmark.py
 ```
 Output:
-**71 passed** (100% pass rate, zero regressions across all LBF and SMAC suites).
+**72 passed** (100% pass rate, including `test_smac_wrapper_seed_and_reset_compatibility` and end-to-end native `sc2` smoke verification).
 
 ---
 
-## Scheduled Tmux Campaign (2026-11-05 18:36 CST / 2026-11-06 00:36 UTC)
+## Native `sc2` Seed Bug Fix & Live Campaign (2026-11-06 11:00 CST / 17:00 UTC)
 
-- **Command:** `./scripts/run_smac_maca.sh --tmux --start-at "22:00" --max-parallel 4`
-- **Tmux Window:** `epymarl-maca:4` (`smac-maca-cumv`, `remain-on-exit on`)
-- **Scheduled Start Time:** `2026-11-05 22:00:00` local time
-- **Launcher Log:** `results/smac_maca/launch_smac_maca_20261105T183608_32gt8rsr.log`
-- **Output Directory:** `results/smac_maca/smac-dense+sparse-3m+2s3z__maca-splice-cumv-b0p1__reward-norm__2050k-4m__4seeds__20261106T003610Z_ji71g1il`
-- **Resume Command (if interrupted):**
-  ```bash
-  ./scripts/run_smac_maca.sh --tmux --max-parallel 4 --output results/smac_maca/smac-dense+sparse-3m+2s3z__maca-splice-cumv-b0p1__reward-norm__2050k-4m__4seeds__20261106T003610Z_ji71g1il
-  ```
+- **Root Cause of Initial 22:00 Failure:** In `smac` (`StarCraft2Env`), `StarCraft2Env.seed(self)` is a zero-argument getter returning `self._seed`. When `load_random_trajectory_bank` called `env.reset(seed=...)`, `SMACWrapper.reset(seed=...)` called `self.env.seed(seed)` (`src/envs/smac_wrapper.py:51`), raising `TypeError: StarCraft2Env.seed() takes 1 positional argument but 2 were given`.
+- **Fix:**
+  - Updated `SMACWrapper.reset(seed=...)` and `SMACWrapper.seed(seed=None)` in `src/envs/smac_wrapper.py` to set `self.env._seed = seed` rather than passing `seed` to `self.env.seed()`.
+  - Updated `load_random_trajectory_bank` in `src/maca/credit_pipelines.py` to call `env.reset()` without `seed=` when `config.smac_env == "sc2"` (since the `sc2` instance is seeded at construction with `config.seed + 3_000_003`).
+  - Added `--smoke` flag to `scripts/run_smac_maca.py` and verified a complete native `sc2` smoke run (`results/smac_maca/smac-dense-3m__maca-splice-cumv-b0p1__reward-norm__240__1seeds__20261106T165922Z_vqkc4v0l`).
+- **Live Full Campaign:**
+  - **Command:** `./scripts/run_smac_maca.sh --tmux --max-parallel 4`
+  - **Tmux Window:** `epymarl-maca:5` (`smac-maca-cumv`, `remain-on-exit on`)
+  - **Launcher Log:** `results/smac_maca/launch_smac_maca_20261106T110039_m4b3e65f.log`
+  - **Output Directory:** `results/smac_maca/smac-dense+sparse-3m+2s3z__maca-splice-cumv-b0p1__reward-norm__2050k-4m__4seeds__20261106T170040Z_ep88ic1m`
+  - **Resume Command (if interrupted):**
+    ```bash
+    ./scripts/run_smac_maca.sh --tmux --max-parallel 4 --output results/smac_maca/smac-dense+sparse-3m+2s3z__maca-splice-cumv-b0p1__reward-norm__2050k-4m__4seeds__20261106T170040Z_ep88ic1m
+    ```
+
 
 
 

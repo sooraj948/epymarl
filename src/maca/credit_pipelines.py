@@ -455,7 +455,10 @@ def load_random_trajectory_bank(config, path, require_actions=False):
         episodes = []
         try:
             for episode in range(config.n_samples):
-                env.reset(seed=config.seed + 3_000_003 + episode)
+                if config.smac_env == "sc2":
+                    env.reset()
+                else:
+                    env.reset(seed=config.seed + 3_000_003 + episode)
                 steps = []
                 for _ in range(config.max_ep_len):
                     obs = [np.asarray(o, dtype=np.float32).tolist() for o in env.get_obs()]

@@ -120,22 +120,28 @@ def wait_until_scheduled(args):
 def steps_for_mode(args, reward_mode):
     if args.steps is not None:
         return args.steps
+    if getattr(args, "smoke", False):
+        return 240
     return args.sparse_steps if reward_mode == "sparse" else args.dense_steps
 
 
 def maca_jobs(args):
     """Build MACA splice + cumulative_value_mean jobs across requested reward modes and maps."""
+    smoke = getattr(args, "smoke", False)
     all_jobs = []
     for reward_mode in args.reward_modes:
         steps = steps_for_mode(args, reward_mode)
         mode_jobs = jobs_for(SimpleNamespace(
             envs=["sc2"], maps=args.maps, algorithms=["maca_mappo_smac"],
-            seeds=args.seeds, steps=steps, smoke=False,
+            seeds=args.seeds, steps=steps, smoke=smoke,
         ))
         for job in mode_jobs:
             command = [arg.replace("use_cuda=False", "use_cuda=True") if args.device == "cuda" else arg
                        for arg in job["command"]]
-            command = ["log_interval=50000" if arg.startswith("log_interval=") else arg for arg in command]
+            if smoke:
+                command = ["buffer_size=2" if arg.startswith("buffer_size=") else arg for arg in command]
+            else:
+                command = ["log_interval=50000" if arg.startswith("log_interval=") else arg for arg in command]
             command.append("env_args.game_version='4.10'")
             if reward_mode == "sparse":
                 command.extend(["env_args.reward_sparse=True", "env_args.reward_scale=False"])
@@ -148,6 +154,8 @@ def maca_jobs(args):
                 f"maca.beta_ramp={args.beta_ramp}",
                 f"maca.reward_standardization={args.reward_standardization}",
             ]
+            if smoke:
+                maca_overrides.extend(["maca.n_samples=2", "maca.fit_freq=2", "maca.mixer_epochs=1"])
             command.extend(maca_overrides)
             job["reward_mode"] = reward_mode
             job["command"] = command
@@ -321,6 +329,8 @@ def launch_in_tmux(args, parent):
         forwarded += ["--delay", args.delay]
     if args.wait_for_baselines:
         forwarded.append("--wait-for-baselines")
+    if args.smoke:
+        forwarded.append("--smoke")
 
     window_name = args.tmux_window
     shell_cmd = f"exec {shlex.join(forwarded)} >> {shlex.quote(log_path)} 2>&1"
@@ -367,6 +377,7 @@ def main(argv=None):
     parser.add_argument("--wait-for-baselines", action="store_true",
                         help="Wait for active run_smac_benchmark.py processes to exit before starting")
     parser.add_argument("--output", type=Path, help="Existing suite directory to resume")
+    parser.add_argument("--smoke", action="store_true", help="Short integration smoke check (240 steps, batch_size=2)")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 

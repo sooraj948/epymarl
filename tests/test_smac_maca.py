@@ -422,6 +422,7 @@ def test_smac_maca_launcher_jobs_and_schedule(tmp_path):
         dense_steps=2050000,
         sparse_steps=4000000,
         steps=None,
+        smoke=False,
         device="cpu",
         beta=0.1,
         beta_threshold=-0.01,
@@ -456,5 +457,31 @@ def test_smac_maca_launcher_jobs_and_schedule(tmp_path):
     assert "16 MACA runs" in result.stdout
     assert "# Scheduled delay: 7200s" in result.stdout
     assert result.stdout.count("--config=maca_mappo_smac") == 16
+
+
+def test_smac_wrapper_seed_and_reset_compatibility():
+    """SMACWrapper.reset(seed=...) does not fail on StarCraft2Env.seed(self) zero-arg getter."""
+    from envs.smac_wrapper import SMACWrapper
+
+    class DummySC2Env:
+        def __init__(self):
+            self._seed = 42
+
+        def seed(self):
+            # StarCraft2Env.seed takes 0 arguments beyond self!
+            return self._seed
+
+        def reset(self):
+            return [np.zeros(4)], np.zeros(8)
+
+    wrapper = object.__new__(SMACWrapper)
+    wrapper.env = DummySC2Env()
+    assert wrapper.seed() == 42
+    assert wrapper.seed(99) == 99
+    assert wrapper.env._seed == 99
+    obs, state = wrapper.reset(seed=123)
+    assert wrapper.env._seed == 123
+    assert len(obs) == 1
+
 
 
