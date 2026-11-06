@@ -1,5 +1,12 @@
 # Operational scripts
 
+`plot_smac_consolidated.py` reads completed dense, sparse, and MACA suite status
+and Sacred records, then creates per-map/reward PNG/PDF comparisons (mean ± sample
+SD), a common-support AUC table and `sources.json` under `results/smac_comparisons/`.
+It skips incomplete runs and rejects duplicates. Run `.venv-smac/bin/python
+scripts/plot_smac_consolidated.py` to refresh, or supply `--suites` with explicit
+suite paths. The original per-seed plots and run records are preserved.
+
 `./scripts/run_smac_maca.sh` runs MACA (`counterfactual_mode=splice`,
 `score_kind=cumulative_value_mean`) on native SMAC `3m` and `2s3z` across both
 dense (2.05M steps) and sparse (+1/-1 terminal, 4M steps) reward variants using

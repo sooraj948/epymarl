@@ -8,6 +8,7 @@
 - Smoke tests precede full training. Launchers belong in `scripts/`; output naming uses `experiment_paths` and plots/AUC are generated automatically.
 - Full benchmark entry point: `scripts/run_smac_benchmark.sh`; native SMAC `3m`/`2s3z`, usual seeds 1587/2398/2875/3370, equal 2.05M-step budgets, stock learning settings, bounded process pool. Four RTX A5500 GPUs are verified usable outside the sandbox; CUDA remains explicit because no end-to-end GPU speedup was measured. See latest correction below.
 - Sparse MAPPO campaign uses the same four seeds and both maps, 4M steps/run and **four** CPU trainers in `epymarl-maca:smac-sparse-mappo`. Sparse rewards are unscaled +1/-1 terminal rewards; stock learner reward standardization remains enabled. See latest campaign checkpoint.
+- Consolidated SMAC comparisons: one mean ± sample-SD figure per map/reward mode, plus a common-support AUC table, alongside the original per-seed plots. Completed Sacred runs only; MACA remains absent until its campaign completes. See latest checkpoint.
 
 ## Progress
 
@@ -161,3 +162,11 @@ User requested MAPPO on sparse-reward `3m` and `2s3z`, 4M steps each, plotting/A
 - Existing unrelated MACA/SMAC development changes in `src/run.py`, runners and other files were inspected only to confirm vanilla compatibility, and not staged or reverted.
 
 Attach with `tmux attach -t epymarl-maca` and select window 3, or `tmux select-window -t epymarl-maca:smac-sparse-mappo` from a tmux client. To resume after interruption, use the exact command above plus `--output <sparse output path>`. Do not start duplicate campaigns while the window is active.
+
+## Consolidated comparison checkpoint (2026-11-06)
+
+- Dense baseline finished 24/24, sparse MAPPO finished 8/8. MACA campaign failed at startup and completed 0/16; none of its vanilla reference rows were treated as MACA results.
+- New `scripts/plot_smac_consolidated.py` reads existing suite manifests, statuses and completed Sacred records, validates identities, rejects duplicates, and generates comparison artifacts without retraining or altering per-seed artifacts. It accepts explicit `--suites` to update or change the inputs when MACA finishes. Source paths, original labels, seed and reward mode are saved in `sources.json`.
+- Output: `results/smac_comparisons/smac-dense+sparse-3m+2s3z__mappo+coma+qmix__reward-norm__2050k-4m__4seeds__20261106T165245Z_1ksqbjus`. PNG/PDF files `dense_3m`, `dense_2s3z`, `sparse_3m`, `sparse_2s3z`; `auc_summary.csv` includes raw and normalized AUC and last recorded evaluation mean/sample SD for return and win rate. Dense panels compare all three baseline methods; sparse panels contain MAPPO only.
+- Each panel's x-range is the intersection of actual logged intervals across methods and seeds, clipped to training budget; curves are linearly interpolated at the union of evaluation steps. AUC is integrated on the same interval and divided by its span for normalized AUC. Last-recorded evaluation is reported separately and may occur at different steps across seeds. Shaded sample-SD bands are not confidence intervals and can extend beyond the physical win-rate range. Dense and sparse results have different reward scales and are not overlaid. Four completed seeds per method; n is shown in legends.
+- Recreate with `.venv-smac/bin/python scripts/plot_smac_consolidated.py`; no need to rerun training. Tests `tests/test_smac_consolidated.py tests/test_smac_benchmark.py tests/test_smac_baselines.py`: **8 passed**. Visual review confirmed dense 3m figure. Script catalog updated. The task did not modify unrelated working-tree changes.
