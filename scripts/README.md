@@ -353,6 +353,12 @@ Each completed four-seed variant immediately exports aggregate/per-seed PNG/PDF,
 AUC CSVs and `auc_comparisons.txt` in its own directory.
 # Overcooked integration smoke summary
 
+`scripts/run_overcooked_comparison.sh` launches four seeds in parallel for
+MACA, MAPPO, and QMIX on `cramped_room`, first with sparse reward and then
+with common intermediate shaped reward. It writes per-seed logs, a live plot,
+and an AUC table under `results/overcooked_comparison/`. Use `--dry-run` to
+inspect the 24 commands or `--output PATH` to resume a suite.
+
 `python scripts/plot_overcooked_maca_smoke.py` reads the Overcooked MACA
 credit ledgers and writes episode return, applied credit, and AUC summaries
 under `results/overcooked_maca/`.
