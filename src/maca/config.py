@@ -151,7 +151,7 @@ class MACAConfig:
     @classmethod
     def from_smac(cls, smac_env: str, smac_env_args: dict, n_agents: int,
                   action_dim: int, obs_dim_flat: int, state_dim: int, max_ep_len: int):
-        map_name = str(smac_env_args["map_name"])
+        map_name = str(smac_env_args.get("map_name", smac_env_args.get("key")))
         clean_env_args = {k: v for k, v in smac_env_args.items() if k != "seed"}
         c = cls(
             env_name=f"{smac_env}:{map_name}",

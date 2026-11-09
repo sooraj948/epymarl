@@ -230,7 +230,7 @@ class SMACBehaviourEncoder(BaseTrajectoryEncoder):
                 action_hist[a] += 1.0
             # In SMAC and SMAClite, action 0 (no-op) is only legal when dead,
             # and dead agents receive an all-zero observation vector.
-            alive = float(a != 0 and np.any(obs_arr != 0))
+            alive = float(np.any(obs_arr != 0)) if getattr(config, "env_family", "lbf") == "overcooked" else float(a != 0 and np.any(obs_arr != 0))
             alive_flags.append(alive)
             obs_list.append(obs_arr)
         action_hist /= float(len(trajectory))

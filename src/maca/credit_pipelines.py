@@ -192,8 +192,8 @@ def trajectory_gae_advantages(values, team_rewards, gamma, gae_lambda, final_val
 
 
 def occupancy_goal_context_dim(config):
-    """Size of food coordinates (LBF) or initial/terminal global state (SMAC)."""
-    if getattr(config, "env_family", "lbf") == "smac":
+    """Size of food coordinates (LBF) or initial/terminal vector state."""
+    if getattr(config, "env_family", "lbf") in ("smac", "overcooked"):
         return 2 * int(config.state_dim)
     return 4 * config.n_food + (config.n_agents + config.n_food
                                 if getattr(config, "occupancy_level_input", False) else 0)
@@ -203,11 +203,11 @@ def occupancy_goal_context(states, final_state, config):
     """Factual initial and terminal context held fixed during donor splicing."""
     if not states:
         raise ValueError("Goal context needs at least one pre-action state")
-    if getattr(config, "env_family", "lbf") == "smac":
+    if getattr(config, "env_family", "lbf") in ("smac", "overcooked"):
         initial = np.asarray(states[0]["critic_state"], dtype=np.float32).ravel()
         terminal = np.asarray(final_state["critic_state"], dtype=np.float32).ravel()
         if initial.shape != (config.state_dim,) or terminal.shape != (config.state_dim,):
-            raise ValueError("SMAC goal context state dimension mismatch")
+            raise ValueError("Vector goal context state dimension mismatch")
         return np.concatenate([initial, terminal]).astype(np.float32)
     slots = []
     for state in (states[0], final_state):
@@ -423,10 +423,11 @@ class OnlinePPOScorer(FrozenPPOScorer):
 def load_random_trajectory_bank(config, path, require_actions=False):
     """Cache uniform joint-policy donor states/actions without disturbing training RNG."""
     path = Path(path)
-    if getattr(config, "env_family", "lbf") == "smac":
+    if getattr(config, "env_family", "lbf") in ("smac", "overcooked"):
         from envs import REGISTRY as env_REGISTRY, register_smac
         metadata = {
-            "schema": "smac-uniform-avail-pre-action-v1",
+            "schema": ("overcooked-uniform-avail-pre-action-v1"
+                       if config.smac_env == "overcooked" else "smac-uniform-avail-pre-action-v1"),
             "seed": config.seed,
             "env_name": config.env_name,
             "smac_env": config.smac_env,
@@ -442,7 +443,7 @@ def load_random_trajectory_bank(config, path, require_actions=False):
             episodes = saved.get("episodes", [])
             if saved.get("metadata") == metadata and len(episodes) == config.n_samples:
                 return episodes
-            raise ValueError(f"Incompatible SMAC random trajectory bank: {path}")
+            raise ValueError(f"Incompatible vector random trajectory bank: {path}")
         rng = np.random.default_rng(config.seed + 3_000_003)
         np_state, torch_state = np.random.get_state(), torch.random.get_rng_state()
         if config.smac_env == "sc2":
@@ -589,7 +590,7 @@ class CreditPipeline:
         if self.pipeline in (2, 5) and self.random_bank is not None and not config.terminal_goal_input:
             self.random_donor_trajectories = []
             self.random_donor_signatures = []
-            if getattr(config, "env_family", "lbf") == "smac":
+            if getattr(config, "env_family", "lbf") in ("smac", "overcooked"):
                 zero_obs = np.zeros(config.obs_dim_flat, dtype=np.float32)
                 for donor in self.random_bank:
                     per_agent = [[] for _ in range(config.n_agents)]

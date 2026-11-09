@@ -138,3 +138,54 @@ class SMACEnvAdapter:
         won = bool(int(batch["battle_won"][b, 0].item()))
         return states, obs, won
 
+
+
+class OvercookedEnvAdapter(SMACEnvAdapter):
+    """Vector trajectory path with Overcooked reward and horizon semantics."""
+
+    is_smac = False
+
+    def __init__(self, args, scheme):
+        from envs.overcooked_ai_py.static import LAYOUTS_DIR
+        from pathlib import Path
+
+        key = args.env_args.get("key")
+        if key not in {path.stem for path in Path(LAYOUTS_DIR).glob("*.layout")}:
+            raise ValueError("MACA requires a valid Overcooked layout")
+        if args.env_args.get("reward_type", "sparse") not in {"sparse", "shaped"}:
+            raise ValueError("MACA requires sparse or shaped Overcooked environmental reward")
+        if args.maca.get("occupancy_level_input") is not None:
+            raise ValueError("Overcooked has no LBF occupancy levels")
+        horizon = int(args.env_args.get("time_limit", 0))
+        obs_dim = int(scheme["obs"]["vshape"])
+        state_dim = int(scheme["state"]["vshape"])
+        if horizon < 1 or args.n_agents != 2 or args.n_actions != 6 or state_dim != 2 * obs_dim:
+            raise ValueError("MACA Overcooked dimensions or horizon do not match the environment")
+        self.config = c = MACAConfig.from_smac(
+            smac_env="overcooked", smac_env_args=dict(args.env_args),
+            n_agents=2, action_dim=6, obs_dim_flat=obs_dim,
+            state_dim=state_dim, max_ep_len=horizon,
+        )
+        c.env_family = "overcooked"
+        c.seed, c.gamma, c.batch_size = args.seed, args.gamma, args.batch_size
+
+    def validate_post_config(self):
+        c = self.config
+        if c.counterfactual_mode != "splice":
+            raise ValueError("Overcooked MACA supports counterfactual_mode='splice'")
+        if c.shape_nonperfect:
+            raise ValueError("Overcooked MACA does not support LBF shape_nonperfect")
+        if c.return_sign_switch:
+            raise ValueError("Overcooked MACA does not support return_sign_switch")
+
+    def extract_episode(self, batch, b, count):
+        c = self.config
+        obs = batch["obs"][b, :count].detach().cpu().numpy()
+        critic_state = batch["state"][b, :count].detach().cpu().numpy()
+        if obs.shape != (count, 2, c.obs_dim_flat) or not np.isfinite(obs).all():
+            raise ValueError("Invalid Overcooked observations")
+        if (critic_state.shape != (count, c.state_dim) or not np.isfinite(critic_state).all()
+                or not np.allclose(critic_state, obs.reshape(count, -1))):
+            raise ValueError("Overcooked critic state must concatenate agent observations")
+        states = [{"critic_state": critic_state[t].copy()} for t in range(count)]
+        return states, obs, None

@@ -23,7 +23,7 @@ from maca.credit_pipelines import (
 )
 from maca.density import PassthroughDensityEstimator
 from maca.encoders import StateActionOccupancyEncoder
-from maca.env_adapters import LBFEnvAdapter, SMACEnvAdapter
+from maca.env_adapters import LBFEnvAdapter, SMACEnvAdapter, OvercookedEnvAdapter
 from maca.reducers import TrajectoryReturnRegressor
 from maca.shaper import CounterfactualRewardShaper
 from maca.trajectory_logging import to_jsonable
@@ -124,7 +124,7 @@ class EPyMARLScorer(FrozenPPOScorer):
         return value
 
     def values(self, states):
-        if getattr(self.config, "env_family", "lbf") == "smac":
+        if getattr(self.config, "env_family", "lbf") in ("smac", "overcooked"):
             critic_states = np.asarray([state["critic_state"] for state in states], dtype=np.float32)
             device = next(iter(self.critic.parameters())).device
             values_batch = EpisodeBatch(
@@ -205,8 +205,10 @@ class MACAAdapter:
             self.env_adapter = LBFEnvAdapter(args, scheme, state_from_observations, state_from_board)
         elif args.env in {"sc2", "smaclite"}:
             self.env_adapter = SMACEnvAdapter(args, scheme)
+        elif args.env == "overcooked":
+            self.env_adapter = OvercookedEnvAdapter(args, scheme)
         else:
-            raise ValueError("MACA currently supports native full-sight LBF through gymma or SMAC/SMAClite")
+            raise ValueError("MACA currently supports native full-sight LBF, SMAC/SMAClite, or Overcooked")
         self.is_smac = self.env_adapter.is_smac
         self.config = c = self.env_adapter.config
         self.limited_sight = self.env_adapter.limited_sight
@@ -229,7 +231,7 @@ class MACAAdapter:
             raise ValueError("score_kind must be negative_mean_gae, mean_value, initial_td_mean or cumulative_value_mean")
         if not isinstance(c.return_sign_switch, bool):
             raise ValueError("return_sign_switch must be a boolean")
-        if self.is_smac:
+        if self.is_smac or args.env == "overcooked":
             self.env_adapter.validate_post_config()
         elif c.return_sign_switch and not c.shape_nonperfect:
             raise ValueError("return_sign_switch requires shape_nonperfect=True")
@@ -323,7 +325,7 @@ class MACAAdapter:
         (self.output / "manifest.json").write_text(json.dumps(to_jsonable(manifest), indent=2) + "\n")
 
     def _manifest_details(self, args):
-        return {
+        details = {
             "board_source": "privileged_rollout_channel" if self.limited_sight else "full_sight_observations",
             "critic_input_source": ("recorded_observations" if self.limited_sight and not self.config.global_critic_state
                                     else "reconstructed_full_sight_observations"),
@@ -366,6 +368,15 @@ class MACAAdapter:
                 "shaped_rewards_pooled_over_agents_and_valid_transitions_once_per_ppo_batch"
                 if self.reward_standardization == "shaped" else "environment_rewards_only_once_per_ppo_batch"),
         }
+        if args.env == "overcooked":
+            details.update(
+                board_source="featurized_agent_observations",
+                critic_input_source="recorded_concatenated_agent_observations",
+                signature_schema="action_histogram_mean_and_final_observation_v1",
+                counterfactual_levels="not_applicable_to_overcooked",
+                shaping_eligibility="zero_environment_return_unless_shape_wins",
+            )
+        return details
 
     def prepare(self, batch, t_env):
         c = self.config

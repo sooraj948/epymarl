@@ -353,6 +353,10 @@ Each completed four-seed variant immediately exports aggregate/per-seed PNG/PDF,
 AUC CSVs and `auc_comparisons.txt` in its own directory.
 # Overcooked integration smoke summary
 
+`python scripts/plot_overcooked_maca_smoke.py` reads the Overcooked MACA
+credit ledgers and writes episode return, applied credit, and AUC summaries
+under `results/overcooked_maca/`.
+
 `python scripts/plot_overcooked_smoke.py` reads the short QMIX and MAPPO
 `cramped_room` Sacred runs and writes a return plot and AUC comparison under
 `results/overcooked_smoke/`.
