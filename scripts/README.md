@@ -1,5 +1,15 @@
 # Operational scripts
 
+`./scripts/run_smac_killreward.sh` runs the pseudo-sparse ("kill-only") SMAC
+campaign (`env_args.reward_kill_only=True` via `src/config/envs/sc2_killreward.yaml`,
+paying `reward_death_value=10` per enemy killed + `reward_win=200` on victory with
+zero HP/shield damage reward, scaled so a flawless win sums to 20) across `3m`
+and `2s3z` for **5,000,000 steps** over seeds `1587, 2398, 2875, 3370` (32 jobs),
+queued algorithm-major in the order **`mappo` → `qmix` → `maca` → `coma`** with
+**6 concurrent trainers** (`--max-parallel 6`, `beta=0.1`, `beta_ramp=0.35`,
+`beta_threshold=-0.01`, `score_kind=cumulative_value_mean`, `counterfactual_mode=splice`).
+Supports `--tmux`, `--start-at HH:MM`, `--delay`, `--smoke`, `--plot-only`, and `--output`.
+
 `plot_smac_consolidated.py` reads completed dense, sparse, and MACA suite status
 and Sacred records, then creates per-map/reward PNG/PDF comparisons (mean ± sample
 SD), a common-support AUC table and `sources.json` under `results/smac_comparisons/`.

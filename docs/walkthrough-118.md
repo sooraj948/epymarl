@@ -51,7 +51,17 @@ Full test suite verification command:
 pytest -q tests/test_smac_maca.py tests/test_maca_integration.py tests/test_maca_partial.py tests/test_qmix_lbf.py tests/test_credit_signal_ablation.py tests/test_smac_baselines.py tests/test_smac_benchmark.py
 ```
 Output:
-**72 passed** (100% pass rate, including `test_smac_wrapper_seed_and_reset_compatibility` and end-to-end native `sc2` smoke verification).
+**74 passed** (100% pass rate, including `test_smac_wrapper_seed_and_reset_compatibility`, `test_smac_wrapper_kill_only_reward`, `test_smac_killreward_launcher_jobs`, and end-to-end native `sc2` smoke verification).
+
+---
+
+## Pseudo-Sparse ("Kill-Only") SMAC Wrapper & Campaign Launcher (`run_smac_killreward.sh`)
+
+- **Wrapper (`src/envs/smac_wrapper.py`, `src/config/envs/sc2_killreward.yaml`):**
+  - Added `reward_kill_only: bool = False` to `SMACWrapper`. When enabled (`--env-config=sc2_killreward`), step-by-step HP/shield damage rewards are suppressed; agents receive `reward_death_value` (`10`) per enemy unit killed (`delta dead_enemies`) plus `reward_win` (`200`) on victory (and `reward_defeat` on defeat), normalized by `(n_enemies * reward_death_value + reward_win) / reward_scale_rate` so a flawless win sums to `20.0`.
+- **Campaign Launcher (`scripts/run_smac_killreward.py`, `scripts/run_smac_killreward.sh`):**
+  - Queues 32 jobs algorithm-major in the order **`mappo` → `qmix` → `maca` (`maca_mappo_smac`) → `coma`** across `3m` and `2s3z` for **5,000,000 steps** each over seeds `1587, 2398, 2875, 3370`, with `--max-parallel 6` and MACA settings `beta=0.1`, `beta_ramp=0.35`, `beta_threshold=-0.01`, `score_kind=cumulative_value_mean`, `counterfactual_mode=splice`.
+  - Automatically generates `learning_curves.png`, `per_seed_win_rate.png`, `auc.csv`, and `auc_summary.{csv,txt}` as runs complete.
 
 ---
 

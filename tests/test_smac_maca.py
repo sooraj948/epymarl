@@ -484,4 +484,69 @@ def test_smac_wrapper_seed_and_reset_compatibility():
     assert len(obs) == 1
 
 
+def test_smac_wrapper_kill_only_reward():
+    """reward_kill_only pays death_value per new enemy kill + win bonus, scaled so a flawless win sums to 20."""
+    from envs.smac_wrapper import SMACWrapper
+
+    class DummyEnv:
+        n_enemies, reward_death_value, reward_win, reward_defeat = 3, 10, 200, 0
+        reward_scale, reward_scale_rate, defeat_counted = True, 20, False
+
+        def __init__(self):
+            self.script = []
+
+        def step(self, actions):
+            return self.script.pop(0)
+
+        def get_obs(self):
+            return []
+
+        def reset(self):
+            return [], None
+
+    wrapper = object.__new__(SMACWrapper)
+    wrapper.env = DummyEnv()
+    wrapper.reward_kill_only = True
+    wrapper.reset()
+    # Dense reward 5.0 (damage only) -> 0; one kill -> 10; two kills + win -> 20 + 200.
+    wrapper.env.script = [
+        (5.0, False, {"dead_enemies": 0, "battle_won": False}),
+        (7.0, False, {"dead_enemies": 1, "battle_won": False}),
+        (9.0, True, {"dead_enemies": 3, "battle_won": True}),
+    ]
+    scale = (3 * 10 + 200) / 20
+    rewards = [wrapper.step([0])[1] for _ in range(3)]
+    assert rewards == pytest.approx([0.0, 10 / scale, 220 / scale])
+    assert sum(rewards) == pytest.approx(20.0)
+    # Counter resets between episodes.
+    wrapper.reset()
+    wrapper.env.script = [(1.0, False, {"dead_enemies": 1, "battle_won": False})]
+    assert wrapper.step([0])[1] == pytest.approx(10 / scale)
+
+
+def test_smac_killreward_launcher_jobs():
+    """Kill-only launcher queues mappo, qmix, maca, coma (algorithm-major) with kill-only reward and MACA overrides."""
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import run_smac_killreward as launcher
+
+    args = SimpleNamespace(algorithms=["mappo", "qmix", "maca", "coma"], maps=["3m", "2s3z"],
+                           seeds=[1587, 2398, 2875, 3370], steps=5000000, smoke=False, device="cpu",
+                           beta=0.1, beta_threshold=-0.01, beta_ramp=0.35, score_kind="cumulative_value_mean")
+    jobs = launcher.killreward_jobs(args)
+    assert len(jobs) == 32 and len({j["key"] for j in jobs}) == 32
+    order = [j["method"] for j in jobs]
+    assert order == ["mappo"] * 8 + ["qmix"] * 8 + ["maca_mappo_smac"] * 8 + ["coma"] * 8
+    for j in jobs:
+        cfg = j["config"]
+        assert cfg["env_args"]["reward_kill_only"] is True
+        assert cfg["env_args"]["reward_sparse"] is False
+        assert cfg["t_max"] == 5000000
+        if j["method"] == "maca_mappo_smac":
+            assert cfg["maca"]["beta"] == 0.1 and cfg["maca"]["beta_ramp"] == 0.35
+            assert cfg["maca"]["beta_threshold"] == -0.01
+            assert cfg["maca"]["counterfactual_mode"] == "splice"
+            assert cfg["maca"]["score_kind"] == "cumulative_value_mean"
+
+
 
