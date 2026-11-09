@@ -39,6 +39,17 @@ REGISTRY["smaclite"] = smaclite_fn
 REGISTRY["gymma"] = gymma_fn
 
 
+def overcooked_fn(**kwargs) -> MultiAgentEnv:
+    from .overcooked_wrapper import OvercookedWrapper
+
+    assert kwargs.pop("common_reward"), "Overcooked uses a common team reward"
+    kwargs.pop("reward_scalarisation")
+    return OvercookedWrapper(**kwargs)
+
+
+REGISTRY["overcooked"] = overcooked_fn
+
+
 # registering both smac and smacv2 causes a pysc2 error
 # --> dynamically register the needed env
 def register_smac():

@@ -351,3 +351,9 @@ seeds 1587/2398/2875/3370. Full-sight 15x15 4p3f (3M), 15x15 3p5f (4M), and
 six-pair draw and every pair recorded in the task's existing Sacred configs.
 Each completed four-seed variant immediately exports aggregate/per-seed PNG/PDF,
 AUC CSVs and `auc_comparisons.txt` in its own directory.
+# Overcooked integration smoke summary
+
+`python scripts/plot_overcooked_smoke.py` reads the short QMIX and MAPPO
+`cramped_room` Sacred runs and writes a return plot and AUC comparison under
+`results/overcooked_smoke/`.
+
