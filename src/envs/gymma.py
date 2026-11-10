@@ -35,9 +35,13 @@ class GymmaWrapper(MultiAgentEnv):
         seed,
         common_reward,
         reward_scalarisation,
+        global_state=False,
         **kwargs,
     ):
         ensure_lbf_task(key)
+        # CTDE convention: the centralized state is the true global state, i.e. every agent's
+        # native observation recomputed with full sight. Actors keep their (possibly limited) view.
+        self.global_state = bool(global_state)
         self._env = gym.make(f"{key}", **kwargs)
         self._env = TimeLimit(self._env, max_episode_steps=time_limit)
         self._env = FlattenObservation(self._env)
@@ -113,7 +117,22 @@ class GymmaWrapper(MultiAgentEnv):
         return flatdim(self.longest_observation_space)
 
     def get_state(self):
+        if self.global_state:
+            return np.concatenate(self.full_sight_observations(), axis=0).astype(np.float32)
         return np.concatenate(self._obs, axis=0).astype(np.float32)
+
+    def full_sight_observations(self):
+        """Native flat LBF observations as if every agent could see the whole field."""
+        base = self._env.unwrapped
+        if getattr(base, "_grid_observation", True):
+            raise ValueError("global_state supports flat (non-grid) LBF observations only")
+        sight = base.sight
+        base.sight = max(base.field.shape)
+        try:
+            observations = base._make_gym_obs()
+        finally:
+            base.sight = sight
+        return self._pad_observation(observations)
 
     def get_maca_board(self):
         """Privileged training-only LBF data; never used as actor/critic input."""

@@ -19,10 +19,13 @@ from test_maca_integration import arguments, learner, rollout_batch
 from utils.logging import Logger
 
 
+@pytest.mark.parametrize("global_state", [False, True])
 @pytest.mark.parametrize("task", ["2s-8x8-2p-2f-coop", "2s-10x10-3p-3f"])
-def test_partial_runner_mixer_update_and_checkpoint(tmp_path, task):
-    args = arguments(tmp_path, shared=True, token=task)
+def test_partial_runner_mixer_update_and_checkpoint(tmp_path, task, global_state):
+    args = arguments(tmp_path, shared=True, token=f"{task}-{global_state}")
     args.env_args["key"] = f"lbforaging:Foraging-{task}-v3"
+    if global_state:
+        args.env_args["global_state"] = True
     c = MACAConfig.from_env_name(args.env_args["key"])
     args.n_agents, args.state_shape = c.n_agents, c.n_agents * c.obs_dim_flat
     args.learner, args.use_cuda = "maca_ppo_learner", False
@@ -65,8 +68,14 @@ def test_partial_runner_mixer_update_and_checkpoint(tmp_path, task):
     for b, record in enumerate(sorted(records, key=lambda r: r.episode)):
         np.testing.assert_allclose(model.adapter.pipeline.frozen.values(record.states), direct[b], atol=1e-7)
         for t, state in enumerate(record.states):
-            np.testing.assert_array_equal(state["critic_obs"], batch["obs"][b, t].numpy())
             global_obs = observations_from_state(state, c)
+            if global_state:
+                # Critic input is the true global state; scoring reconstructs it from the board.
+                assert "critic_obs" not in state
+                np.testing.assert_array_equal(batch["state"][b, t].numpy(), np.concatenate(global_obs))
+                assert not np.array_equal(batch["state"][b, t].numpy(), batch["obs"][b, t].numpy().ravel())
+            else:
+                np.testing.assert_array_equal(state["critic_obs"], batch["obs"][b, t].numpy())
             for agent in range(c.n_agents):
                 np.testing.assert_array_equal(record.raw_trajectories[agent][t][0], global_obs[agent])
         signature = model.adapter.pipeline.encoder.encode_per_agent(record.raw_trajectories, c.n_agents, c)
@@ -94,6 +103,8 @@ def test_partial_runner_mixer_update_and_checkpoint(tmp_path, task):
     restored = learner(restored_args, batch)
     restored.load_models(checkpoint)
     torch.testing.assert_close(model.adapter.prepare(batch, 120), restored.adapter.prepare(batch, 120), rtol=0, atol=0)
+    if global_state:
+        return
     incomplete = dict(records[0].states[0])
     del incomplete["critic_obs"]
     with pytest.raises(ValueError, match="recorded observations"):

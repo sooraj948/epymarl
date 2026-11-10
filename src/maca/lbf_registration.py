@@ -6,6 +6,7 @@ from copy import deepcopy
 def ensure_lbf_task(key):
     task = key.split(":", 1)[-1]
     extensions = {
+        "Foraging-4s-15x15-4p-3f-v3": ("Foraging-15x15-4p-3f-v3", {"sight": 4}),
         "Foraging-15x15-3p-5f-v3": ("Foraging-15x15-3p-4f-v3", {"max_num_food": 5}),
         "Foraging-20x20-4p-3f-v3": ("Foraging-15x15-4p-3f-v3",
                                       {"field_size": (20, 20), "sight": 20}),
