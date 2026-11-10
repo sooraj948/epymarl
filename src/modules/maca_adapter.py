@@ -374,7 +374,7 @@ class MACAAdapter:
                 critic_input_source="recorded_concatenated_agent_observations",
                 signature_schema="action_histogram_mean_and_final_observation_v1",
                 counterfactual_levels="not_applicable_to_overcooked",
-                shaping_eligibility="zero_environment_return_unless_shape_wins",
+                shaping_eligibility=("all_episodes" if self.config.shape_wins else "nonpositive_environment_return"),
             )
         return details
 

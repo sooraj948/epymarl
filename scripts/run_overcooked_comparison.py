@@ -44,6 +44,7 @@ def command_for(mode, method, seed, steps, horizon, suite):
         overrides += ["maca.beta=0.1", "maca.beta_threshold=-0.01",
                       "maca.beta_ramp=0.35", "maca.score_kind=cumulative_value_mean",
                       "maca.counterfactual_mode=splice"]
+        overrides += ["maca.shape_wins=True"]
     identity = hashlib.sha256("\n".join([method, mode, *overrides]).encode()).hexdigest()[:12]
     label = f"overcooked_cramped_{mode}_{method}_s{seed}_{identity}"
     overrides += [f"label={label}", f"local_results_path={suite / 'artifacts'}"]
@@ -151,6 +152,7 @@ def main():
     parser.add_argument("--sparse-steps", type=int, default=3_000_000)
     parser.add_argument("--partial-steps", type=int, default=3_000_000)
     parser.add_argument("--reward-modes", nargs="+", choices=MODES, default=["partial"])
+    parser.add_argument("--methods", nargs="+", choices=METHODS, default=list(METHODS))
     parser.add_argument("--horizon", type=int, default=500)
     parser.add_argument("--seeds", type=int, nargs=4, default=SEEDS)
     parser.add_argument("--output", type=Path, help="Resume an existing suite directory")
@@ -169,7 +171,7 @@ def main():
                                                 description, args.dry_run)
     planned = []
     for mode in args.reward_modes:
-        for method in METHODS:
+        for method in args.methods:
             for seed in args.seeds:
                 steps = args.sparse_steps if mode == "sparse" else args.partial_steps
                 command, label = command_for(mode, method, seed, steps, args.horizon, suite)
@@ -212,7 +214,7 @@ def main():
     write_report(suite, planned)
     print("Resource ceiling:", {k: resources()[k] for k in ("effective_cpu_cores", "memory_headroom_bytes")}, flush=True)
     for mode in args.reward_modes:
-        for method in METHODS:
+        for method in args.methods:
             stage = [x for x in planned if x["mode"] == mode and x["method"] == method]
             pending = [x for x in stage if sacred_run(method, x["label"]) is None]
             print(f"Stage {mode}/{method}: {len(pending)} pending, {4-len(pending)} reused", flush=True)
