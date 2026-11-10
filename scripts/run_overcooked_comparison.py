@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import shlex
 import sys
+import time
+import psutil
 
 import matplotlib
 matplotlib.use("Agg")
@@ -35,9 +37,9 @@ def command_for(mode, method, seed, steps, horizon, suite):
     if method in {"mappo", "maca_mappo"}:
         overrides += ["lr=0.0005", "entropy_coef=0.01"]
     elif method == "qmix":
-        # Reference QMIX differs from this fork in its recurrent/action inputs.
+        # Keep previous-action inputs disabled for the shared comparison.
         overrides += ["lr=0.0005", "hidden_dim=64", "use_rnn=True",
-                      "obs_last_action=True", "target_update_interval_or_tau=200"]
+                      "obs_last_action=False", "target_update_interval_or_tau=200"]
     if method == "maca_mappo":
         overrides += ["maca.beta=0.1", "maca.beta_threshold=-0.01",
                       "maca.beta_ramp=0.35", "maca.score_kind=cumulative_value_mean",
@@ -152,6 +154,8 @@ def main():
     parser.add_argument("--horizon", type=int, default=500)
     parser.add_argument("--seeds", type=int, nargs=4, default=SEEDS)
     parser.add_argument("--output", type=Path, help="Resume an existing suite directory")
+    parser.add_argument("--wait-for-pids", type=int, nargs="*", default=[],
+                        help="Wait for existing trainers before resuming their suite")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     if min(args.sparse_steps, args.partial_steps, args.horizon) < 1 or len(set(args.seeds)) != 4:
@@ -176,6 +180,29 @@ def main():
         for item in planned:
             print(shlex.join(item["command"]))
         return
+    waiting = []
+    for pid in args.wait_for_pids:
+        try:
+            process = psutil.Process(pid)
+            command = process.cmdline()
+            if not any("src/main.py" in part for part in command) or not any(str(suite) in part for part in command):
+                raise ValueError(f"PID {pid} is not a trainer for this suite")
+            waiting.append(process)
+        except psutil.NoSuchProcess:
+            pass
+    if waiting:
+        print(f"Waiting for existing trainers: {[p.pid for p in waiting]}", flush=True)
+    while waiting:
+        alive = []
+        for process in waiting:
+            try:
+                if process.is_running() and process.status() != psutil.STATUS_ZOMBIE:
+                    alive.append(process)
+            except psutil.NoSuchProcess:
+                pass
+        waiting = alive
+        if waiting:
+            time.sleep(5)
     check_common_rewards(args.horizon)
     suite.mkdir(parents=True, exist_ok=True)
     manifest = suite / "commands.json"
