@@ -162,7 +162,7 @@ class OvercookedEnvAdapter(SMACEnvAdapter):
         if horizon < 1 or args.n_agents != 2 or args.n_actions != 6 or state_dim != 2 * obs_dim:
             raise ValueError("MACA Overcooked dimensions or horizon do not match the environment")
         self.config = c = MACAConfig.from_smac(
-            smac_env="overcooked", smac_env_args=dict(args.env_args),
+            smac_env=args.env, smac_env_args=dict(args.env_args),
             n_agents=2, action_dim=6, obs_dim_flat=obs_dim,
             state_dim=state_dim, max_ep_len=horizon,
         )
@@ -188,4 +188,6 @@ class OvercookedEnvAdapter(SMACEnvAdapter):
                 or not np.allclose(critic_state, obs.reshape(count, -1))):
             raise ValueError("Overcooked critic state must concatenate agent observations")
         states = [{"critic_state": critic_state[t].copy()} for t in range(count)]
-        return states, obs, None
+        won = (bool(batch["battle_won"][b, 0].item())
+               if c.smac_env == "Overcooked-episodic" else None)
+        return states, obs, won

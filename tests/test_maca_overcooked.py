@@ -3,16 +3,20 @@ import numpy as np
 import pytest
 
 from envs.overcooked_wrapper import OvercookedWrapper
+from envs.overcooked_episodic import OvercookedEpisodic
 from maca.encoders import SMACBehaviourEncoder
 from maca.env_adapters import OvercookedEnvAdapter
 
 
 @pytest.mark.parametrize("reward_type", ("sparse", "shaped"))
-def test_maca_overcooked_vector_path(reward_type):
-    env = OvercookedWrapper("cramped_room", time_limit=2, reward_type=reward_type, seed=3)
+@pytest.mark.parametrize("episodic", (False, True))
+def test_maca_overcooked_vector_path(reward_type, episodic):
+    wrapper = OvercookedEpisodic if episodic else OvercookedWrapper
+    env = wrapper(key="cramped_room", time_limit=2, reward_type=reward_type, seed=3)
     try:
         info = env.get_env_info()
         args = SimpleNamespace(
+            env="Overcooked-episodic" if episodic else "overcooked",
             env_args={"key": "cramped_room", "time_limit": 2,
                       "reward_type": reward_type, "seed": 3, "render": False},
             maca={"occupancy_level_input": None}, n_agents=2, n_actions=6,

@@ -205,7 +205,7 @@ class MACAAdapter:
             self.env_adapter = LBFEnvAdapter(args, scheme, state_from_observations, state_from_board)
         elif args.env in {"sc2", "smaclite"}:
             self.env_adapter = SMACEnvAdapter(args, scheme)
-        elif args.env == "overcooked":
+        elif args.env in {"overcooked", "Overcooked-episodic"}:
             self.env_adapter = OvercookedEnvAdapter(args, scheme)
         else:
             raise ValueError("MACA currently supports native full-sight LBF, SMAC/SMAClite, or Overcooked")
@@ -231,7 +231,7 @@ class MACAAdapter:
             raise ValueError("score_kind must be negative_mean_gae, mean_value, initial_td_mean or cumulative_value_mean")
         if not isinstance(c.return_sign_switch, bool):
             raise ValueError("return_sign_switch must be a boolean")
-        if self.is_smac or args.env == "overcooked":
+        if self.is_smac or args.env in {"overcooked", "Overcooked-episodic"}:
             self.env_adapter.validate_post_config()
         elif c.return_sign_switch and not c.shape_nonperfect:
             raise ValueError("return_sign_switch requires shape_nonperfect=True")
@@ -368,13 +368,15 @@ class MACAAdapter:
                 "shaped_rewards_pooled_over_agents_and_valid_transitions_once_per_ppo_batch"
                 if self.reward_standardization == "shaped" else "environment_rewards_only_once_per_ppo_batch"),
         }
-        if args.env == "overcooked":
+        if args.env in {"overcooked", "Overcooked-episodic"}:
             details.update(
                 board_source="featurized_agent_observations",
                 critic_input_source="recorded_concatenated_agent_observations",
                 signature_schema="action_histogram_mean_and_final_observation_v1",
                 counterfactual_levels="not_applicable_to_overcooked",
-                shaping_eligibility=("all_episodes" if self.config.shape_wins else "nonpositive_environment_return"),
+                shaping_eligibility=("all_episodes" if self.config.shape_wins else
+                                     "quota_not_reached" if args.env == "Overcooked-episodic" else
+                                     "nonpositive_environment_return"),
             )
         return details
 
@@ -415,7 +417,7 @@ class MACAAdapter:
                 else:
                     gating_avg = running_avg
                     return_scale = 1.0
-                    extra_process_kwargs = {}
+                    extra_process_kwargs = ({"is_win": won} if c.smac_env == "Overcooked-episodic" else {})
                 credit, ledger = self.pipeline.process(
                     self.episodes, trajectories, states[:-1], states[-1], env_return,
                     gating_avg, None, None, None, self.policy_mac, team_rewards=rewards,

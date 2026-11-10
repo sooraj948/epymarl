@@ -49,6 +49,14 @@ def overcooked_fn(**kwargs) -> MultiAgentEnv:
 
 REGISTRY["overcooked"] = overcooked_fn
 
+def overcooked_episodic_fn(**kwargs):
+    from .overcooked_episodic import OvercookedEpisodic
+    assert kwargs.pop("common_reward")
+    kwargs.pop("reward_scalarisation")
+    return OvercookedEpisodic(**kwargs)
+
+REGISTRY["Overcooked-episodic"] = overcooked_episodic_fn
+
 
 # registering both smac and smacv2 causes a pysc2 error
 # --> dynamically register the needed env
