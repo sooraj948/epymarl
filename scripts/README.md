@@ -370,3 +370,12 @@ under `results/overcooked_maca/`.
 `cramped_room` Sacred runs and writes a return plot and AUC comparison under
 `results/overcooked_smoke/`.
 
+
+`python scripts/run_overcooked_episodic_suite.py` runs the K=2 episodic
+Cramped Room comparison at 5M steps, followed by standard Overcooked MACA
+checkpoint continuation and fresh MAPPO/QMIX baselines. Four seeds run per
+stage, concurrently. Use `--dry-run` to inspect commands and `--output PATH`
+to reuse the suite directory. Combined and per-seed return/win-rate figures
+and `auc_comparison.csv` update after each completed run; per-trainer logs
+are under the suite's `logs/` directory. Standard Overcooked has no terminal
+win condition, so its win-rate panel is marked not applicable.
