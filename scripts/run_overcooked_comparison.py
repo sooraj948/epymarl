@@ -1,4 +1,4 @@
-"""Run four-seed MACA/MAPPO/QMIX comparisons on cramped_room, sparse then partial."""
+"""Run four-seed MACA/MAPPO/QMIX comparisons on cramped_room; partial reward by default."""
 import argparse
 import csv
 import hashlib
@@ -32,6 +32,12 @@ def command_for(mode, method, seed, steps, horizon, suite):
         "use_cuda=False", "save_model=True", "save_model_interval=100000",
         f"seed={seed}",
     ]
+    if method in {"mappo", "maca_mappo"}:
+        overrides += ["lr=0.0005", "entropy_coef=0.01"]
+    elif method == "qmix":
+        # Reference QMIX differs from this fork in its recurrent/action inputs.
+        overrides += ["lr=0.0005", "hidden_dim=64", "use_rnn=True",
+                      "obs_last_action=True", "target_update_interval_or_tau=200"]
     if method == "maca_mappo":
         overrides += ["maca.beta=0.1", "maca.beta_threshold=-0.01",
                       "maca.beta_ramp=0.35", "maca.score_kind=cumulative_value_mean",
@@ -60,7 +66,10 @@ def sacred_run(method, label):
 
 def write_report(suite, planned):
     rows = []
-    fig, axes = plt.subplots(2, 1, figsize=(10, 8))
+    curves = {}
+    modes = list(dict.fromkeys(item["mode"] for item in planned))
+    fig, panels = plt.subplots(len(modes), 1, figsize=(10, 4 * len(modes)), squeeze=False)
+    axes = list(panels[:, 0])
     colors = {"maca_mappo": "#dc2626", "mappo": "#2563eb", "qmix": "#15803d"}
     for item in planned:
         run = sacred_run(item["method"], item["label"])
@@ -73,16 +82,17 @@ def write_report(suite, planned):
             if not points:
                 continue
             x, y = np.array(points, dtype=float).T
+            curves[(item["mode"], item["method"], item["seed"])] = (x, y)
             auc = float(np.trapezoid(y, x)) if len(x) > 1 else 0.0
             normalized = auc / (x[-1] - x[0]) if x[-1] > x[0] else float(y[-1])
             rows.append((item["mode"], item["method"], item["seed"], str(run.relative_to(ROOT)),
                          len(x), x[0], x[-1], y[-1], auc, normalized))
-            ax = axes[0 if item["mode"] == "sparse" else 1]
+            ax = axes[modes.index(item["mode"])]
             ax.plot(x, y, color=colors[item["method"]], alpha=.45,
                     label=f"{item['method']} s{item['seed']}")
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    for ax, mode in zip(axes, MODES):
+    for ax, mode in zip(axes, modes):
         ax.set(title=f"cramped_room · {mode} common reward", xlabel="Environment steps",
                ylabel="Return (evaluation if available, else training)")
         if ax.lines:
@@ -95,6 +105,28 @@ def write_report(suite, planned):
         writer.writerow(("reward_mode", "method", "seed", "sacred_path", "points",
                          "first_step", "last_step", "last_return", "trapezoid_auc", "mean_return_auc"))
         writer.writerows(rows)
+    seeds = list(dict.fromkeys(item["seed"] for item in planned))
+    for mode in modes:
+        fig, panels = plt.subplots(2, 2, figsize=(12, 8), sharex=True, sharey=True)
+        for panel, seed in zip(panels.flat, seeds):
+            for method in METHODS:
+                curve = curves.get((mode, method, seed))
+                if curve is None:
+                    continue
+                x, y = curve
+                maca = method == "maca_mappo"
+                panel.plot(x / 1e6, y, label=method, color=colors[method],
+                           linestyle="--" if maca else "-", marker="o" if maca else None,
+                           markevery=5, markersize=4, zorder=4 if maca else 2)
+            panel.set(title=f"Seed {seed}", xlabel="Environment steps (millions)",
+                      ylabel="Evaluation return")
+            panel.grid(alpha=.2)
+            if panel.lines:
+                panel.legend()
+        fig.suptitle(f"cramped_room · {mode} common reward · no smoothing")
+        fig.tight_layout()
+        fig.savefig(suite / f"{mode}_per_seed.png", dpi=150)
+        plt.close(fig)
 
 
 def check_common_rewards(horizon):
@@ -114,8 +146,9 @@ def check_common_rewards(horizon):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sparse-steps", type=int, default=4_000_000)
-    parser.add_argument("--partial-steps", type=int, default=2_050_000)
+    parser.add_argument("--sparse-steps", type=int, default=3_000_000)
+    parser.add_argument("--partial-steps", type=int, default=3_000_000)
+    parser.add_argument("--reward-modes", nargs="+", choices=MODES, default=["partial"])
     parser.add_argument("--horizon", type=int, default=500)
     parser.add_argument("--seeds", type=int, nargs=4, default=SEEDS)
     parser.add_argument("--output", type=Path, help="Resume an existing suite directory")
@@ -125,19 +158,20 @@ def main():
         parser.error("Budgets and horizon must be positive; provide four distinct seeds")
     if args.output and args.dry_run:
         parser.error("--output and --dry-run cannot be combined")
-    description = (f"cramped_room__maca-b0p1+mappo+qmix__reward-norm__"
-                   f"{args.sparse_steps}sparse-{args.partial_steps}partial__4seeds")
+    budgets = "-".join(f"{args.sparse_steps if mode == 'sparse' else args.partial_steps}{mode}"
+                       for mode in args.reward_modes)
+    description = f"cramped_room__maca-b0p1+mappo+qmix__reward-norm__{budgets}__4seeds"
     suite = args.output or create_run_directory(ROOT / "results/overcooked_comparison",
                                                 description, args.dry_run)
     planned = []
-    for mode in MODES:
+    for mode in args.reward_modes:
         for method in METHODS:
             for seed in args.seeds:
                 steps = args.sparse_steps if mode == "sparse" else args.partial_steps
                 command, label = command_for(mode, method, seed, steps, args.horizon, suite)
                 planned.append({"mode": mode, "method": method, "seed": seed,
                                 "budget_steps": steps, "label": label, "command": command})
-    print(f"Suite: {suite}; 24 jobs, four seeds per condition, four concurrent trainers", flush=True)
+    print(f"Suite: {suite}; {len(planned)} jobs, four seeds per condition, four concurrent trainers", flush=True)
     if args.dry_run:
         for item in planned:
             print(shlex.join(item["command"]))
@@ -150,7 +184,7 @@ def main():
     manifest.write_text(json.dumps(planned, indent=2) + "\n")
     write_report(suite, planned)
     print("Resource ceiling:", {k: resources()[k] for k in ("effective_cpu_cores", "memory_headroom_bytes")}, flush=True)
-    for mode in MODES:
+    for mode in args.reward_modes:
         for method in METHODS:
             stage = [x for x in planned if x["mode"] == mode and x["method"] == method]
             pending = [x for x in stage if sacred_run(method, x["label"]) is None]

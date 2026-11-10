@@ -354,10 +354,12 @@ AUC CSVs and `auc_comparisons.txt` in its own directory.
 # Overcooked integration smoke summary
 
 `scripts/run_overcooked_comparison.sh` launches four seeds in parallel for
-MACA, MAPPO, and QMIX on `cramped_room`, first with sparse reward and then
-with common intermediate shaped reward. It writes per-seed logs, a live plot,
-and an AUC table under `results/overcooked_comparison/`. Use `--dry-run` to
-inspect the 24 commands or `--output PATH` to resume a suite.
+MACA, MAPPO, and QMIX on `cramped_room` with common intermediate shaped reward
+for 3M steps by default. MAPPO/MACA use reference lr=0.0005 and entropy=0.01;
+QMIX uses the reference recurrent network and previous-action inputs.
+It writes per-seed logs and comparison panels, a return plot, and an AUC table
+under `results/overcooked_comparison/`. Use `--dry-run` to inspect the 12 commands,
+`--output PATH` to resume, or `--reward-modes sparse partial` to request both modes.
 
 `python scripts/plot_overcooked_maca_smoke.py` reads the Overcooked MACA
 credit ledgers and writes episode return, applied credit, and AUC summaries
