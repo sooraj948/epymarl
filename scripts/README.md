@@ -396,3 +396,15 @@ checkpoints omit replay and normalization state, so those are initialized
 fresh. Training rewards remain partial-only; reports include delivery-only,
 partial-only, and combined evaluation returns with the full source history.
 Use `--dry-run` for the exact commands or `--output PATH` to resume a suite.
+
+`python scripts/run_overcooked_delivery_shaped.py` launches fresh corrected
+standard Overcooked runs for 5M steps, with a common reward of +20 per delivered
+soup plus both agents' partial rewards. It runs four seeds per algorithm,
+four concurrently, and writes separate delivery/partial/combined plots and AUCs.
+The final checkpoint includes `continuation.th.gz` and inspectable
+`continuation.json` in addition to native model files: target networks, reward
+moments, update counters, replay buffer, and parent RNG state are retained.
+`overcooked_checkpointing.py` scopes this extra persistence to these trainers.
+Continue later with `--resume-suite PATH --steps 10000000`; use `--output PATH`
+to reuse the same launcher directory after interruption. Full continuation state
+is saved at the final budget checkpoint; periodic checkpoints remain native.

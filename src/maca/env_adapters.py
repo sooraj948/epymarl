@@ -152,8 +152,8 @@ class OvercookedEnvAdapter(SMACEnvAdapter):
         key = args.env_args.get("key")
         if key not in {path.stem for path in Path(LAYOUTS_DIR).glob("*.layout")}:
             raise ValueError("MACA requires a valid Overcooked layout")
-        if args.env_args.get("reward_type", "sparse") not in {"sparse", "shaped"}:
-            raise ValueError("MACA requires sparse or shaped Overcooked environmental reward")
+        if args.env_args.get("reward_type", "sparse") not in {"sparse", "shaped", "delivery_shaped"}:
+            raise ValueError("MACA requires sparse, shaped, or delivery_shaped Overcooked reward")
         if args.maca.get("occupancy_level_input") is not None:
             raise ValueError("Overcooked has no LBF occupancy levels")
         horizon = int(args.env_args.get("time_limit", 0))

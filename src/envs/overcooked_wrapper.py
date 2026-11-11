@@ -14,8 +14,8 @@ class OvercookedWrapper(MultiAgentEnv):
     def __init__(self, key, time_limit=500, reward_type="sparse", seed=1, render=False):
         if key not in {p.stem for p in Path(LAYOUTS_DIR).glob("*.layout")}:
             raise ValueError("Unknown Overcooked layout: {}".format(key))
-        if reward_type not in ("sparse", "shaped"):
-            raise ValueError("reward_type must be sparse or shaped")
+        if reward_type not in ("sparse", "shaped", "delivery_shaped"):
+            raise ValueError("reward_type must be sparse, shaped, or delivery_shaped")
         if not isinstance(time_limit, int) or time_limit < 1:
             raise ValueError("time_limit must be a positive integer")
         self.episode_limit = time_limit
@@ -50,6 +50,7 @@ class OvercookedWrapper(MultiAgentEnv):
         # Overcooked's Gym wrapper expects policy agent first, regardless of MDP index.
         if self._env.agent_idx != self._policy_idx:
             actions = actions[::-1]
+        deliveries_before = sum(map(len, self._env.base_env.game_stats['soup_delivery'])) if self.reward_type == "delivery_shaped" else 0
         obs, sparse, done, _, raw = self._env.step(actions)
         self._obs = tuple(np.asarray(x, dtype=np.float32) for x in obs["both_agent_obs"])
         if self._env.agent_idx != self._policy_idx:
@@ -87,7 +88,17 @@ class OvercookedWrapper(MultiAgentEnv):
         truncated = bool(done and self._env.base_env.state.timestep >= self.episode_limit)
         if truncated:
             info["episode_limit"] = True
-        return self.get_obs(), sparse if self.reward_type == "sparse" else shaping, bool(done and not truncated), truncated, info
+        reward = sparse if self.reward_type == "sparse" else shaping
+        if self.reward_type == "delivery_shaped":
+            deliveries = sum(map(len, self._env.base_env.game_stats['soup_delivery']))
+            delivery_reward = 20.0 * (deliveries - deliveries_before)
+            self._episode_stats['delivery_reward'] = self._episode_stats.get('delivery_reward', 0.0) + delivery_reward
+            info['delivery_reward'] = delivery_reward
+            info['soups_delivered'] = deliveries
+            info['episode_delivery_reward'] = self._episode_stats['delivery_reward'] if done else 0.0
+            info['episode_training_reward'] = (self._episode_stats['delivery_reward'] + self._episode_stats['shaping_reward']) if done else 0.0
+            reward = delivery_reward + shaping
+        return self.get_obs(), reward, bool(done and not truncated), truncated, info
 
     def get_obs(self):
         return self._obs

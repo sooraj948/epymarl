@@ -1,0 +1,14 @@
+env: "overcooked"
+env_args:
+  key: "cramped_room"
+  time_limit: 500
+  reward_type: "delivery_shaped"
+  render: False
+
+test_greedy: True
+test_nepisode: 100
+test_interval: 50000
+log_interval: 50000
+runner_log_interval: 10000
+learner_log_interval: 10000
+t_max: 5000000

@@ -8,7 +8,7 @@ from maca.encoders import SMACBehaviourEncoder
 from maca.env_adapters import OvercookedEnvAdapter
 
 
-@pytest.mark.parametrize("reward_type", ("sparse", "shaped"))
+@pytest.mark.parametrize("reward_type", ("sparse", "shaped", "delivery_shaped"))
 @pytest.mark.parametrize("episodic", (False, True))
 def test_maca_overcooked_vector_path(reward_type, episodic):
     wrapper = OvercookedEpisodic if episodic else OvercookedWrapper
