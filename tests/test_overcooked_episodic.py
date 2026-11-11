@@ -56,5 +56,6 @@ def test_quota_delivery_reward_and_success_at_horizon():
             _, reward, term, trunc, info = env.step([4, 4])
         assert term and not trunc and not info['episode_limit']
         assert info['battle_won'] == 1 and info['soups_delivered'] == 2
+        assert info['episode_delivery_reward'] == 40
         assert reward == 40 + info['shaping_reward']
     finally: env.close()

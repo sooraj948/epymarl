@@ -49,5 +49,7 @@ class OvercookedEpisodic(OvercookedWrapper):
         if self._finished:
             for key, value in self._episode_stats.items():
                 info['episode_' + key] = value
+        # Delivery-only evaluation score uses the same explicit +20 as training.
+        info['episode_delivery_reward'] = 20.0 * self.delivered if self._finished else 0.0
         # Rebuild after updating the delivery counter: the parent observed the old quota.
         return self.get_obs(), 20.0 * delivered_now + info['shaping_reward'], terminated, truncated, info

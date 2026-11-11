@@ -408,3 +408,11 @@ moments, update counters, replay buffer, and parent RNG state are retained.
 Continue later with `--resume-suite PATH --steps 10000000`; use `--output PATH`
 to reuse the same launcher directory after interruption. Full continuation state
 is saved at the final budget checkpoint; periodic checkpoints remain native.
+
+`python scripts/run_episodic_overcooked_10m.py` starts eight fresh episodic
+Cramped Room runs: MACA and MAPPO, four seeds each, 10M steps, 100 stochastic
+evaluation episodes at every 50k-step evaluation. No old checkpoint or metric
+history is imported. K=2 and the 500-step limit are retained. Reports include
+combined/per-seed total return, delivery-only return, win rate and AUC tables.
+The final checkpoints use the complete continuation-state support. Use
+`--dry-run` to inspect commands and `--output PATH` to reuse a suite directory.
