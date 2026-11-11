@@ -386,3 +386,13 @@ combined evaluation report. It preserves original metrics/plots, aligns reward
 streams by evaluation step, includes the source history for continued MACA runs,
 and writes per-seed and aggregate CSV tables and plots under
 `results/overcooked_reports/`. Select another compatible suite with `--suite`.
+
+`python scripts/extend_standard_overcooked.py` continues the standard 5M
+Overcooked suite to 10M with four parallel seeds per algorithm. It verifies
+checkpoint paths from the source logs, restores saved PPO reward moments,
+synchronizes restored target/old-policy networks, and records separate
+continuation artifacts under `results/overcooked_extensions/`. QMIX's old
+checkpoints omit replay and normalization state, so those are initialized
+fresh. Training rewards remain partial-only; reports include delivery-only,
+partial-only, and combined evaluation returns with the full source history.
+Use `--dry-run` for the exact commands or `--output PATH` to resume a suite.
