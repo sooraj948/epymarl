@@ -379,3 +379,10 @@ to reuse the suite directory. Combined and per-seed return/win-rate figures
 and `auc_comparison.csv` update after each completed run; per-trainer logs
 are under the suite's `logs/` directory. Standard Overcooked has no terminal
 win condition, so its win-rate panel is marked not applicable.
+
+`python scripts/report_overcooked_delivery.py` reads the completed standard
+Overcooked 5M suite and creates a separate delivery-only, partial-only, and
+combined evaluation report. It preserves original metrics/plots, aligns reward
+streams by evaluation step, includes the source history for continued MACA runs,
+and writes per-seed and aggregate CSV tables and plots under
+`results/overcooked_reports/`. Select another compatible suite with `--suite`.
