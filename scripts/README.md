@@ -416,3 +416,13 @@ history is imported. K=2 and the 500-step limit are retained. Reports include
 combined/per-seed total return, delivery-only return, win rate and AUC tables.
 The final checkpoints use the complete continuation-state support. Use
 `--dry-run` to inspect commands and `--output PATH` to reuse a suite directory.
+
+`python scripts/run_overcooked_beta005.py` repeats the corrected standard
+Cramped Room MACA runs at beta 0.05, cloning the original four-seed 5M command
+manifest and changing only beta and output metadata. Four seeds run concurrently.
+Outputs go into a descriptive subdirectory of the original results folder;
+existing MACA beta 0.1 and MAPPO runs are reused for combined/per-seed delivery,
+partial and total-return plots, per-seed AUCs and aggregate comparison tables.
+Training rewards remain +20 per soup plus common partial rewards, and the
+existing trainer saves complete final continuation checkpoints. Use `--dry-run`
+to inspect or `--output PATH` to restart the launcher for an existing batch.

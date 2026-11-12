@@ -20,7 +20,9 @@ from run_overcooked_comparison import command_for, sacred_run, SEEDS, METHODS
 
 def report(out, jobs):
     curves = {}; rows = []
+    methods = list(dict.fromkeys(job.get('report_method', job['method']) for job in jobs))
     for job in jobs:
+        report_method = job.get('report_method', job['method'])
         run = sacred_run(job['method'], job['label'])
         if run is None:
             continue
@@ -40,20 +42,20 @@ def report(out, jobs):
             y = np.array([points[t] for t in x], dtype=float)
             if not len(x):
                 continue
-            curves[job['method'], job['seed'], name] = (x, y)
+            curves[report_method, job['seed'], name] = (x, y)
             auc = float(np.trapezoid(y,x)/(x[-1]-x[0])) if len(x)>1 else float(y[-1])
-            rows.append([job['method'],job['seed'],name,x[0],x[-1],y[-1],auc,str(run)])
-        d = curves.get((job['method'],job['seed'],'delivery'))
-        s = curves.get((job['method'],job['seed'],'partial'))
-        t = curves.get((job['method'],job['seed'],'combined'))
+            rows.append([report_method,job['seed'],name,x[0],x[-1],y[-1],auc,str(run)])
+        d = curves.get((report_method,job['seed'],'delivery'))
+        s = curves.get((report_method,job['seed'],'partial'))
+        t = curves.get((report_method,job['seed'],'combined'))
         if d and s and t:
             assert np.array_equal(d[0],s[0]) and np.array_equal(d[0],t[0])
             assert np.allclose(d[1]+s[1], t[1]), 'Training/eval return does not equal delivery plus partial reward'
     fig, axes = plt.subplots(3,4,figsize=(18,11),sharex=True,sharey='row')
     aggregate, panels = plt.subplots(3,1,figsize=(10,11))
-    colors = dict(zip(METHODS,('#d62728','#1f77b4','#2ca02c')))
+    colors = dict(zip(methods,('#d62728','#1f77b4','#2ca02c')))
     for row, name in enumerate(('delivery','partial','combined')):
-        for method in METHODS:
+        for method in methods:
             selected = []
             for col, seed in enumerate(SEEDS):
                 curve = curves.get((method,seed,name))
