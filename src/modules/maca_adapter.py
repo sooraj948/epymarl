@@ -159,7 +159,11 @@ class EPyMARLScorer(FrozenPPOScorer):
 
 # Opt-in ablation keys declared in the YAML; at these values they are dropped so
 # default runs see exactly the historical settings (see modules.maca_signal_adapter).
-DEFAULT_ABLATION_SETTINGS = {"intrinsic_signal": "cf_credit", "occupancy_level_input": None}
+DEFAULT_ABLATION_SETTINGS = {
+    "intrinsic_signal": "cf_credit",
+    "occupancy_level_input": None,
+    "mixer_type": "mlp",
+}
 
 
 def without_default_ablation_settings(maca):
@@ -174,6 +178,7 @@ class MACAAdapter:
         "mixer_batch_size", "n_samples", "buffer_capacity", "warmup_episodes",
         "shape_wins", "shape_nonperfect", "ppo_gae_lambda", "reward_standardization",
         "counterfactual_mode", "score_kind", "return_sign_switch", "true_cf_samples",
+        "mixer_type",
     }
 
     def _validate_algorithm(self, args):
@@ -225,6 +230,11 @@ class MACAAdapter:
             raise ValueError("Choose shape_nonperfect or shape_wins, not both")
         if c.counterfactual_mode not in {"splice", "true"}:
             raise ValueError("counterfactual_mode must be splice or true")
+        mixer_type = getattr(c, "mixer_type", "mlp")
+        if mixer_type not in {"mlp", "linear"}:
+            raise ValueError("maca.mixer_type must be mlp or linear")
+        if mixer_type != "mlp" and c.counterfactual_mode != "splice":
+            raise ValueError("maca.mixer_type requires counterfactual_mode=splice")
         if self.limited_sight and c.counterfactual_mode != "splice":
             raise ValueError("Limited-sight MACA currently supports splice-mixer mode only")
         if c.score_kind not in {"negative_mean_gae", "mean_value", "initial_td_mean", "cumulative_value_mean"}:
@@ -275,6 +285,7 @@ class MACAAdapter:
             reducer = TrajectoryReturnRegressor(
                 encoder.joint_dim(c.n_agents) + occupancy_goal_context_dim(c),
                 lr=c.mixer_lr, epochs=c.mixer_epochs, batch_size=c.mixer_batch_size, seed=c.seed,
+                mixer_type=mixer_type,
             ) if c.counterfactual_mode == "splice" else None
             self.pipeline = CreditPipeline(
                 c, encoder, reducer, PassthroughDensityEstimator(),
@@ -334,6 +345,8 @@ class MACAAdapter:
                         else "online_random_donor_splice"), "policy_advantages": "epymarl_nstep",
             "signature_schema": ("occupancy_food_coordinates_levels_v2" if self.pipeline.mixer
                                  else "native_joint_states_no_mixer"),
+            **({"mixer_type": self.config.mixer_type}
+               if getattr(self.config, "mixer_type", "mlp") != "mlp" else {}),
             "signature_context_dim": occupancy_goal_context_dim(self.config) if self.pipeline.mixer else 0,
             "counterfactual_levels": ("factual_agent_and_initial_food_levels_fixed" if self.pipeline.mixer
                                       else "native_dynamics_from_factual_initial_board"),
@@ -417,7 +430,7 @@ class MACAAdapter:
                 else:
                     gating_avg = running_avg
                     return_scale = 1.0
-                    extra_process_kwargs = ({"is_win": won} if c.smac_env == "Overcooked-episodic" else {})
+                    extra_process_kwargs = ({"is_win": won} if getattr(c, "smac_env", None) == "Overcooked-episodic" else {})
                 credit, ledger = self.pipeline.process(
                     self.episodes, trajectories, states[:-1], states[-1], env_return,
                     gating_avg, None, None, None, self.policy_mac, team_rewards=rewards,

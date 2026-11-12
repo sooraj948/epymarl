@@ -42,3 +42,4 @@ maca:
   shape_nonperfect: False  # True: shape R < 1, including partial collections; skip cleared boards.
   intrinsic_signal: cf_credit  # ablations: factual_score or shuffled_cf_credit (default path unchanged)
   occupancy_level_input: null  # null: current default; False reproduces pre-level-input controls
+  mixer_type: mlp  # ablations: linear (default path unchanged)

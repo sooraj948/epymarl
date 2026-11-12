@@ -42,4 +42,5 @@ maca:
   shape_nonperfect: False
   intrinsic_signal: cf_credit
   occupancy_level_input: null
+  mixer_type: mlp
 

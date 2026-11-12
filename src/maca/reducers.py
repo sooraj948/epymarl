@@ -277,27 +277,36 @@ class TrajectoryReturnRegressor(BaseDimensionalityReducer):
 
     def __init__(self, input_dim: int, lr: float = 0.001,
                  epochs: int = 20, batch_size: int = 64,
-                 seed: int = None, target_scale: float = 1.0):
+                 seed: int = None, target_scale: float = 1.0,
+                 mixer_type: str = "mlp"):
         if not np.isfinite(target_scale) or target_scale <= 0:
             raise ValueError("Target scale must be positive and finite")
+        if mixer_type not in {"mlp", "linear"}:
+            raise ValueError("mixer_type must be 'mlp' or 'linear'")
         self.input_dim = input_dim
         self.lr = lr
         self.epochs = epochs
         self.batch_size = batch_size
         self.target_scale = float(target_scale)
+        self.mixer_type = mixer_type
         self._generator = torch.Generator().manual_seed(seed) if seed is not None else None
 
-        # Keep capacity identical to MixerReducer so experiments isolate the
-        # supervised objective (return regression versus BCE classification).
-        self.net = nn.Sequential(
-            nn.Linear(input_dim, 128),
-            nn.BatchNorm1d(128),
-            nn.ReLU(),
-            nn.Linear(128, 64),
-            nn.BatchNorm1d(64),
-            nn.ReLU(),
-            nn.Linear(64, 1)
-        )
+        if mixer_type == "linear":
+            self.net = nn.Sequential(
+                nn.Linear(input_dim, 1)
+            )
+        else:
+            # Keep capacity identical to MixerReducer so experiments isolate the
+            # supervised objective (return regression versus BCE classification).
+            self.net = nn.Sequential(
+                nn.Linear(input_dim, 128),
+                nn.BatchNorm1d(128),
+                nn.ReLU(),
+                nn.Linear(128, 64),
+                nn.BatchNorm1d(64),
+                nn.ReLU(),
+                nn.Linear(64, 1)
+            )
 
     def fit(self, X: np.ndarray, labels: np.ndarray = None):
         """Fit the scalar scorer to the supplied episode targets."""
