@@ -27,7 +27,11 @@ METRICS = {'total': 'test_return_mean', 'delivery': 'test_episode_delivery_rewar
 
 
 def canonical(config):
-    return {k:v for k,v in config.items() if k not in IGNORED}
+    result = copy.deepcopy({k:v for k,v in config.items() if k not in IGNORED})
+    # Older runs used the same MLP mixer before its default acquired a config key.
+    if result.get('maca', {}).get('mixer_type') == 'mlp':
+        result['maca'].pop('mixer_type')
+    return result
 
 
 def records():
@@ -49,7 +53,8 @@ def locate(job):
     if job.get('reuse_path'):
         path = Path(job['reuse_path'])
         return path, json.loads((path/'run.json').read_text())['status']
-    for path in (ROOT/'results/sacred'/job['method']/job['layout']).glob('*/config.json'):
+    paths = (ROOT/'results/sacred'/job['method']/job['layout']).glob('*/config.json')
+    for path in sorted(paths, key=lambda p:p.stat().st_mtime, reverse=True):
         try:
             if json.loads(path.read_text()).get('label') == job['label']:
                 return path.parent, json.loads(path.with_name('run.json').read_text())['status']
