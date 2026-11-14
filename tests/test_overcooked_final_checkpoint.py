@@ -19,7 +19,7 @@ import run
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize('method', ['mappo','qmix','maca_mappo'])
+@pytest.mark.parametrize('method', ['mappo','qmix','maca_mappo','coma'])
 def test_final_checkpoint_restores_actual_learner_and_replay(tmp_path, method):
     install()
     torch.set_num_threads(1)

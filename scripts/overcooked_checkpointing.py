@@ -68,12 +68,13 @@ def install():
     from components.episode_buffer import ReplayBuffer
     from learners.ppo_learner import PPOLearner
     from learners.q_learner import QLearner
+    from learners.coma_learner import COMALearner
     import run
     init=ReplayBuffer.__init__
     def init_buffer(self,*args,**kwargs):
         init(self,*args,**kwargs);_ACTIVE['buffer']=self
     ReplayBuffer.__init__=init_buffer
-    for cls in (PPOLearner,QLearner):
+    for cls in (PPOLearner,QLearner,COMALearner):
         original=cls.load_models
         def load(self,path,_load=original):
             _load(self,path)

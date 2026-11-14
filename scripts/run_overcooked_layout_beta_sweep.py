@@ -34,10 +34,10 @@ def canonical(config):
     return result
 
 
-def records():
+def records(methods=('maca_mappo', 'mappo')):
     """Only inspect the requested algorithms/layouts, never scan result trees."""
     found = []
-    for method in ('maca_mappo', 'mappo'):
+    for method in methods:
         for layout in LAYOUTS:
             for path in (ROOT/'results/sacred'/method/layout).glob('*/config.json'):
                 try:
@@ -63,12 +63,12 @@ def locate(job):
     return None, 'PENDING'
 
 
-def plan(suite, out):
+def plan(suite, out, betas=BETAS, include_mappo=True):
     originals = json.loads((suite/'commands.json').read_text())
     existing = records()
     jobs = []
     for layout in LAYOUTS:
-        for beta in (*BETAS, None):
+        for beta in (*betas, *((None,) if include_mappo else ())):
             method = 'mappo' if beta is None else 'maca_mappo'
             variant = 'mappo' if beta is None else f'maca_b{str(beta).replace(".", "p")}'
             for seed in SEEDS:
@@ -170,7 +170,7 @@ def report(out, jobs):
         perseed, axes=plt.subplots(3,4,figsize=(20,12),sharex=True,sharey='row')
         for row,metric in enumerate(METRICS):
             for colorm,variant in enumerate(variants):
-                color=plt.get_cmap('tab10')(colorm)
+                color=plt.get_cmap('tab20' if len(variants)>10 else 'tab10')(colorm)
                 selected=[]
                 for col,seed in enumerate(SEEDS):
                     curve=curves.get((layout,variant,seed,metric))

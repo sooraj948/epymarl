@@ -440,3 +440,15 @@ delivery and partial-return plots, `auc_per_seed.csv`, `auc_aggregate.csv` and
 5k to 5M steps (interpolating the endpoint, excluding batch overshoot); normalized
 AUC divides by that interval. Partial-run tables record their actual end step.
 Use `--dry-run`, `--output PATH` to restart, or `--output PATH --report-only`.
+
+`python scripts/run_overcooked_baselines_beta_refinement.py` adds QMIX and COMA
+on both standard Overcooked layouts, followed by MACA beta 0.15/0.25/0.3/0.35.
+It retains four seeds, 5M steps, four concurrent runs, shared delivery-plus-partial
+rewards and 20 evaluation episodes. QMIX uses the earlier prescribed settings;
+COMA uses lr=0.0003, entropy=0.001, recurrent hidden size 64, 10-step returns,
+batch size 10 and hard target interval 200. Previous-action observations stay
+disabled for both, per the comparison protocol. Exact completed configurations
+are reused. Reports combine the new jobs with all 40 completed jobs from the
+previous beta sweep and MAPPO comparison; original outputs remain untouched.
+Final continuation checkpoints now support COMA as well. Use `--dry-run`,
+`--output PATH` to restart, or `--output PATH --report-only` for updated figures.
