@@ -427,3 +427,16 @@ partial and total-return plots, per-seed AUCs and aggregate comparison tables.
 Training rewards remain +20 per soup plus common partial rewards, and the
 existing trainer saves complete final continuation checkpoints. Use `--dry-run`
 to inspect or `--output PATH` to restart the launcher for an existing batch.
+
+`python scripts/run_overcooked_layout_beta_sweep.py` runs standard Cramped Room
+and Coordination Ring with MACA beta 0.1, 0.01, 0.2 and 0.5, plus vanilla MAPPO.
+Each uses seeds 1587/2398/2875/3370, 5M steps, common delivery-plus-partial rewards,
+and the original 20-episode evaluation protocol. Four seeds run concurrently per
+layout/method group. Exact matching completed Sacred configurations are reused;
+matching externally running jobs are awaited instead of duplicated. New trainers
+retain full final continuation checkpoints. Per-layout combined/per-seed total,
+delivery and partial-return plots, `auc_per_seed.csv`, `auc_aggregate.csv` and
+`run_status.json` update after each completion. Completed AUCs integrate from
+5k to 5M steps (interpolating the endpoint, excluding batch overshoot); normalized
+AUC divides by that interval. Partial-run tables record their actual end step.
+Use `--dry-run`, `--output PATH` to restart, or `--output PATH --report-only`.
