@@ -52,8 +52,8 @@ def command_for(mode, method, seed, steps, horizon, suite):
             f"--config={method}", "--env-config=overcooked", "with", *overrides], label
 
 
-def sacred_run(method, label):
-    directory = ROOT / "results/sacred" / method / "cramped_room"
+def sacred_run(method, label, layout="cramped_room"):
+    directory = ROOT / "results/sacred" / method / layout
     for config_file in directory.glob("*/config.json"):
         try:
             config = json.loads(config_file.read_text())

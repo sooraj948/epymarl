@@ -452,3 +452,15 @@ are reused. Reports combine the new jobs with all 40 completed jobs from the
 previous beta sweep and MAPPO comparison; original outputs remain untouched.
 Final continuation checkpoints now support COMA as well. Use `--dry-run`,
 `--output PATH` to restart, or `--output PATH --report-only` for updated figures.
+
+`python scripts/run_episodic_overcooked_beta02.py` launches fresh MACA-MAPPO
+beta 0.2 on episodic Cramped Room and Coordination Ring: 5M steps, seeds
+1587/2398/2875/3370, four seeds concurrently, one layout after the other.
+It retains K=2 soups, the 500-step horizon, remaining quota in observations/state,
++20 per delivery plus common event-time partial rewards, and the latest episodic
+protocol of 100 stochastic evaluation episodes every 50k steps. MACA retains
+the prior ramp/threshold and shapes unsuccessful episodes (shape_wins=False).
+Exact completed settings are reused. Per-layout combined/per-seed total return,
+delivery return and win-rate plots plus pooled AUC CSVs are generated at each
+completion. Final continuation checkpoints are saved through the existing trainer.
+Use `--dry-run`, `--output PATH` to restart, or `--output PATH --report-only`.

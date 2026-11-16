@@ -42,10 +42,10 @@ def build_jobs(out, steps, quota):
     return jobs
 
 
-def report(out,jobs):
+def report(out,jobs,layout='cramped_room'):
     rows=[];curves={}
     for job in jobs:
-        folder=sacred_run(job['method'],job['label'])
+        folder=sacred_run(job['method'],job['label'],layout)
         if folder is None:continue
         data=json.loads((folder/'metrics.json').read_text())
         for name,key in METRICS:
@@ -92,7 +92,7 @@ def report(out,jobs):
             if ax.lines:ax.legend(fontsize=7)
         for col,seed in enumerate(SEEDS):axes[idx,col].set_title(f'Seed {seed}')
     for figure,filename in ((fig,'per_seed_comparison.png'),(mean_fig,'combined_comparison.png')):
-        figure.suptitle('Episodic Cramped Room · fresh training · 100 stochastic evaluation episodes')
+        figure.suptitle(f'Episodic {layout.replace("_", " ").title()} · fresh training · 100 stochastic evaluation episodes')
         figure.tight_layout();figure.savefig(out/filename,dpi=150);plt.close(figure)
     with (out/'auc_per_seed.csv').open('w',newline='') as f:
         writer=csv.DictWriter(f,fieldnames=['method','seed','metric','first_step','last_step','final_value','auc','normalized_auc','sacred_path'])
