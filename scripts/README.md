@@ -464,3 +464,23 @@ Exact completed settings are reused. Per-layout combined/per-seed total return,
 delivery return and win-rate plots plus pooled AUC CSVs are generated at each
 completion. Final continuation checkpoints are saved through the existing trainer.
 Use `--dry-run`, `--output PATH` to restart, or `--output PATH --report-only`.
+
+## Verified lossless model folder archives
+
+`../.venv-jax/bin/python scripts/archive_model_folders.py` lists model folders
+without changing them. Add `--apply` to archive only `results/**/models` as
+sibling `models.tar.gz` files. The tool checks every file's SHA-256, archive
+completeness, sizes, modes and modification times before replacing originals.
+A second source hash pass precedes removal. Active trainers, changed sources,
+symlinks and insufficient disk reserve cause a stop with original data retained.
+
+Run the same command to resume after interruption. Check
+`results/model_archival_status.json` and `results/model_archival.log` for progress.
+Archive paths are recorded in `results/directory_index.json`. To load or resume
+archived checkpoints, first restore their original directory from its parent:
+
+```bash
+tar -xzf models.tar.gz
+```
+
+Keep the archive and checksum manifest until the restored files are confirmed.
