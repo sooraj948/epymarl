@@ -1,0 +1,18 @@
+# SMACv2 with kill-only ("pseudo-sparse") reward: reward_death_value per enemy killed + reward_win on
+# victory; no HP/shield damage reward. Implemented in src/envs/smacv2_wrapper.py. Otherwise identical to sc2v2.yaml.
+env: "sc2v2"
+
+env_args:
+  map_name: "protoss_5_vs_5"
+  time_limit: 200
+  game_version: null
+  reward_kill_only: True
+
+test_greedy: True
+test_nepisode: 100
+test_interval: 50000
+log_interval: 50000
+runner_log_interval: 10000
+learner_log_interval: 10000
+t_max: 5000000
+

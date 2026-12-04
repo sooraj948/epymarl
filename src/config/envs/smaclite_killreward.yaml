@@ -1,0 +1,19 @@
+# SMAClite with kill-only ("pseudo-sparse") reward: REWARD_KILL (10) per enemy killed + REWARD_WIN (200)
+# on victory; no HP/shield damage reward. Implemented in src/envs/smaclite_wrapper.py.
+# Otherwise identical to smaclite.yaml.
+env: "smaclite"
+
+env_args:
+  map_name: null
+  time_limit: 150
+  use_cpp_rvo2: True
+  reward_kill_only: True
+
+test_greedy: True
+test_nepisode: 100
+test_interval: 50000
+log_interval: 50000
+runner_log_interval: 10000
+learner_log_interval: 10000
+t_max: 2050000
+

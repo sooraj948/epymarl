@@ -121,6 +121,8 @@ if __name__ == "__main__":
             map_name = param.split("=")[1]
         elif param.startswith("env_args.key"):
             map_name = param.split("=")[1]
+        elif param.startswith("name="):
+            config_dict["name"] = param.split("=", 1)[1]
 
     # Save to disk by default for sacred
     logger.info("Saving to FileStorageObserver in results/sacred.")

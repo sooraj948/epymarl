@@ -1,6 +1,7 @@
 """Descriptive experiment directories and resolution of archived result paths."""
 
 from datetime import datetime, timezone
+import gzip
 import json
 from pathlib import Path
 import re
@@ -90,3 +91,23 @@ def suite_labels(suite):
     manifest = json.loads((Path(suite) / "commands.json").read_text())
     jobs = [job for stage in manifest for job in stage["jobs"]] if manifest and "jobs" in manifest[0] else manifest
     return {settings_for(job)["label"] for job in jobs if "label" in settings_for(job)}
+
+
+def resolve_ledger_path(path):
+    """Return path if it exists, or its .gz counterpart if compressed."""
+    p = Path(path)
+    if p.exists():
+        return p
+    gz = p.with_name(p.name + ".gz") if not p.name.endswith(".gz") else p
+    if gz.exists():
+        return gz
+    return p
+
+
+def open_ledger(path, mode="rt"):
+    """Transparently open credit_episodes.jsonl or credit_episodes.jsonl.gz."""
+    p = resolve_ledger_path(path)
+    if p.name.endswith(".gz"):
+        return gzip.open(p, mode)
+    return p.open(mode.replace("t", ""))
+

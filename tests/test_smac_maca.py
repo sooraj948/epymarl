@@ -548,5 +548,82 @@ def test_smac_killreward_launcher_jobs():
             assert cfg["maca"]["counterfactual_mode"] == "splice"
             assert cfg["maca"]["score_kind"] == "cumulative_value_mean"
 
+    # Also verify 8m and 3s5z with the three primary algorithms.
+    args_8m_3s5z = SimpleNamespace(algorithms=["mappo", "qmix", "maca"], maps=["8m", "3s5z"],
+                                   seeds=[1587, 2398, 2875, 3370], steps=5000000, smoke=False, device="cpu",
+                                   beta=0.1, beta_threshold=-0.01, beta_ramp=0.35, score_kind="cumulative_value_mean")
+    jobs_8m_3s5z = launcher.killreward_jobs(args_8m_3s5z)
+    assert len(jobs_8m_3s5z) == 24 and len({j["key"] for j in jobs_8m_3s5z}) == 24
+    assert [j["map"] for j in jobs_8m_3s5z[:8]] == ["8m"] * 4 + ["3s5z"] * 4
+
+
+def test_smaclite_wrapper_kill_only_reward():
+    """SMACliteWrapper reward_kill_only pays REWARD_KILL per new enemy kill + REWARD_WIN, summing to 20 on win."""
+    from envs.smaclite_wrapper import SMACliteWrapper
+
+    class DummyUnwrapped:
+        n_enemies = 5
+        enemies = {0: object(), 1: object(), 2: object(), 3: object(), 4: object()}
+
+    class DummyGymEnv:
+        def __init__(self):
+            self.unwrapped = DummyUnwrapped()
+            self.script = []
+
+        def step(self, actions):
+            alive_enemies, dense_reward, terminated, truncated, info = self.script.pop(0)
+            self.unwrapped.enemies = {i: object() for i in range(alive_enemies)}
+            return [], dense_reward, terminated, truncated, info
+
+        def reset(self, seed=None, options=None):
+            self.unwrapped.enemies = {i: object() for i in range(self.unwrapped.n_enemies)}
+            return [], {"battle_won": False}
+
+    wrapper = object.__new__(SMACliteWrapper)
+    wrapper.env = DummyGymEnv()
+    wrapper.reward_kill_only = True
+    wrapper.reset()
+    # 5 enemies: 0 kills (damage only) -> 0; 2 kills -> 20; 3 kills + win -> 30 + 200.
+    wrapper.env.script = [
+        (5, 3.5, False, False, {"battle_won": False}),
+        (3, 8.0, False, False, {"battle_won": False}),
+        (0, 12.0, True, False, {"battle_won": True}),
+    ]
+    scale = (5 * 10 + 200) / 20.0
+    rewards = [wrapper.step([1, 1, 1, 1, 1])[1] for _ in range(3)]
+    assert rewards == pytest.approx([0.0, 20.0 / scale, 230.0 / scale])
+    assert sum(rewards) == pytest.approx(20.0)
+    # Counter resets between episodes.
+    wrapper.reset()
+    wrapper.env.script = [(4, 2.0, False, False, {"battle_won": False})]
+    assert wrapper.step([1, 1, 1, 1, 1])[1] == pytest.approx(10.0 / scale)
+
+
+def test_smaclite_killreward_launcher_jobs():
+    """SMAClite kill-only launcher queues mappo, qmix, maca across 2s3z and 3s5z with C++ RVO2 and kill-only reward."""
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import run_smaclite_killreward as launcher
+
+    args = SimpleNamespace(algorithms=["mappo", "qmix", "maca"], maps=["2s3z", "3s5z"],
+                           seeds=[1587, 2398, 2875, 3370], steps=5000000, smoke=False, device="cpu",
+                           beta=0.1, beta_threshold=-0.01, beta_ramp=0.35, score_kind="cumulative_value_mean")
+    jobs = launcher.killreward_jobs(args)
+    assert len(jobs) == 24 and len({j["key"] for j in jobs}) == 24
+    order = [j["method"] for j in jobs]
+    assert order == ["mappo"] * 8 + ["qmix"] * 8 + ["maca_mappo_smac"] * 8
+    for j in jobs:
+        cfg = j["config"]
+        assert cfg["env"] == "smaclite"
+        assert cfg["env_args"]["use_cpp_rvo2"] is True
+        assert cfg["env_args"]["reward_kill_only"] is True
+        assert cfg["t_max"] == 5000000
+        if j["method"] == "maca_mappo_smac":
+            assert cfg["maca"]["beta"] == 0.1 and cfg["maca"]["beta_ramp"] == 0.35
+            assert cfg["maca"]["beta_threshold"] == -0.01
+            assert cfg["maca"]["counterfactual_mode"] == "splice"
+            assert cfg["maca"]["score_kind"] == "cumulative_value_mean"
+
+
 
 

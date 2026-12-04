@@ -70,16 +70,35 @@ def jobs_for(args):
     return jobs
 
 
+def _config_values_match(actual, expected):
+    if actual == expected:
+        return True
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        return actual.keys() == expected.keys() and all(
+            _config_values_match(actual[k], expected[k]) for k in expected
+        )
+    if isinstance(actual, str) and isinstance(expected, bool):
+        return actual.lower() == ("true" if expected else "false")
+    if isinstance(actual, bool) and isinstance(expected, str):
+        return expected.lower() == ("true" if actual else "false")
+    return False
+
+
 def completed(job):
     # Limit discovery to the exact algorithm/map; compare deterministic suite identity.
-    for path in (ROOT / 'results/sacred' / job['method'] / job['map']).glob('*/config.json'):
-        config = json.loads(path.read_text())
-        if config.get('label') == 'smac_baseline_' + job['key']:
-            if any(config.get(key) != value for key, value in job.get('config', {}).items()
-                   if key not in ('label', 'local_results_path')):
-                continue
-            if json.loads(path.with_name('run.json').read_text()).get('status') == 'COMPLETED':
-                return path.parent
+    methods = [job['method']]
+    if job['method'].startswith('maca_mappo_smac') and 'maca_mappo_smac' not in methods:
+        methods.append('maca_mappo_smac')
+    for method in methods:
+        for path in (ROOT / 'results/sacred' / method / job['map']).glob('*/config.json'):
+            config = json.loads(path.read_text())
+            if config.get('label') == 'smac_baseline_' + job['key']:
+                if any(not _config_values_match(config.get(key), value)
+                       for key, value in job.get('config', {}).items()
+                       if key not in ('label', 'local_results_path', 'checkpoint_path')):
+                    continue
+                if json.loads(path.with_name('run.json').read_text()).get('status') == 'COMPLETED':
+                    return path.parent
     return None
 
 

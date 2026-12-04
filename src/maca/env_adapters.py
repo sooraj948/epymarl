@@ -112,8 +112,8 @@ class SMACEnvAdapter:
 
     def validate_post_config(self):
         c = self.config
-        if c.counterfactual_mode != "splice":
-            raise ValueError("SMAC MACA only supports counterfactual_mode='splice'")
+        if c.counterfactual_mode not in {"splice", "true"}:
+            raise ValueError("SMAC MACA only supports counterfactual_mode='splice' or 'true'")
         if c.shape_nonperfect:
             raise ValueError("SMAC MACA does not support LBF shape_nonperfect")
 

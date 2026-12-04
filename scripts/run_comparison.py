@@ -264,6 +264,8 @@ def run_pool(jobs, output, parallel, sample_interval=1.0, on_complete=None):
                 active[process.pid] = {"job": job, "process": process, "stream": stream,
                                        "start": time.monotonic(), "log": str(log)}
                 print(f"Started {job.method} seed {job.seed} (PID {process.pid}); log: {log}", flush=True)
+                if len(active) < parallel:
+                    time.sleep(3.0)
             now = time.monotonic()
             if now >= next_sample:
                 memories = [tree_memory(pid) for pid in active]

@@ -10,7 +10,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-from experiment_paths import ROOT, create_run_directory, describe_jobs
+from experiment_paths import ROOT, create_run_directory, describe_jobs, open_ledger, resolve_ledger_path
 
 
 def write_csv(path, rows):
@@ -78,7 +78,7 @@ def main():
             moments = [dict(zip(data['maca/policy_reward_' + k]['steps'], data['maca/policy_reward_' + k]['values'])) for k in ['mean', 'std']]
             policy = {step: (mean, moments[1][step]) for step, mean in moments[0].items()}
         rows = []
-        with manifest.with_name('credit_episodes.jsonl').open() as stream:
+        with open_ledger(manifest.with_name('credit_episodes.jsonl')) as stream:
             for line in stream:
                 row = json.loads(line)
                 mean, std = ((0., 1.) if mode == 'none' else policy[row['t_env']] if policy else (row['reward_mean'], row['reward_std']))
@@ -114,7 +114,7 @@ def main():
             ax.set(title=metric, xlabel='Environment steps', ylabel='Mean episode return')
             ax.axhline(0, color='gray', linewidth=0.5)
         sources.append(dict(run=label, manifest=str(manifest.relative_to(ROOT)), sacred_metrics=str(sacred.relative_to(ROOT)) if sacred else None,
-                            ledger_bytes=manifest.with_name('credit_episodes.jsonl').stat().st_size,
+                            ledger_bytes=resolve_ledger_path(manifest.with_name('credit_episodes.jsonl')).stat().st_size,
                             episodes=len(rows), last_step=last))
     axes.flat[0].legend(fontsize=6)
     fig.savefig(output / 'reward_progression.png', dpi=160)

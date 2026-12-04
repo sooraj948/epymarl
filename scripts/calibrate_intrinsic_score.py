@@ -16,7 +16,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from experiment_paths import resolve_result_path  # noqa: E402
+from experiment_paths import open_ledger, resolve_result_path  # noqa: E402
 
 DEFAULT_MANIFEST = ROOT / "scripts/manifests/credit_signal_controls.json"
 
@@ -26,7 +26,7 @@ def find_ledger(sacred_dir, seed):
     if int(config["seed"]) != int(seed):
         raise ValueError(f"{sacred_dir}: config seed {config['seed']} != manifest seed {seed}")
     base = resolve_result_path(config["local_results_path"]) / "maca"
-    matches = sorted(base.glob(f"{config['name']}_seed{seed}_*/credit_episodes.jsonl"))
+    matches = sorted(base.glob(f"{config['name']}_seed{seed}_*/credit_episodes.jsonl*"))
     if len(matches) != 1:
         raise ValueError(f"Expected exactly one ledger for {config['name']} seed {seed}, found {len(matches)}")
     return config, matches[0]
@@ -51,7 +51,7 @@ def episode_increments(record, beta, clip_limit, standardised):
 def seed_mean_squares(ledger, beta, clip_limit, standardised):
     num_cf = num_direct = weight = 0.0
     scored = total = 0
-    with ledger.open() as stream:
+    with open_ledger(ledger) as stream:
         for line in stream:
             record = json.loads(line)
             total += 1
@@ -73,7 +73,8 @@ def calibrate_task(task, spec, clip_limit, verify_hashes=True):
     seeds = []
     for run in spec["runs"]:
         config, ledger = find_ledger(ROOT / run["sacred"], run["seed"])
-        digest = sha256(ledger.read_bytes()).hexdigest()
+        with open_ledger(ledger, "rb") as stream:
+            digest = sha256(stream.read()).hexdigest()
         if verify_hashes and digest != run["ledger_sha256"]:
             raise ValueError(f"Ledger hash mismatch for {ledger}")
         if config["env_args"]["key"] != task or abs(float(config["maca"]["beta"]) - beta) > 1e-12:

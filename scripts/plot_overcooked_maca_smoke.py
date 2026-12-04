@@ -11,15 +11,16 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from experiment_paths import create_run_directory
+from experiment_paths import create_run_directory, open_ledger
 
 fig, axes = plt.subplots(2, 1, sharex=False, figsize=(7, 6))
 rows = []
 for seed, budget in ((21, 16), (22, 416)):
-    paths = list((ROOT / "results/maca").glob(f"maca_mappo_seed{seed}_cramped_room_*/credit_episodes.jsonl"))
+    paths = list((ROOT / "results/maca").glob(f"maca_mappo_seed{seed}_cramped_room_*/credit_episodes.jsonl*"))
     if len(paths) != 1:
         raise ValueError(f"Expected exactly one MACA credit ledger for seed {seed}: {paths}")
-    ledger = [json.loads(line) for line in paths[0].read_text().splitlines()]
+    with open_ledger(paths[0]) as stream:
+        ledger = [json.loads(line) for line in stream]
     x = np.arange(1, len(ledger) + 1)
     returns = np.array([row["env_return"] for row in ledger], dtype=float)
     credit = np.array([np.mean(np.abs(row["applied_credit"])) for row in ledger], dtype=float)

@@ -14,7 +14,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from experiment_paths import ROOT, create_run_directory, describe_jobs, resolve_result_path
+from experiment_paths import ROOT, create_run_directory, describe_jobs, open_ledger, resolve_result_path
 from plot_lbf_experiment import plot_experiment
 from plot_shared_suite import metric_series, write_csv
 from summarize_lbf_cf_auc import normalized_auc
@@ -29,7 +29,7 @@ METRICS = ("test_return_mean", "return_mean", "pi_max", "agent_grad_norm", "crit
 
 def sha(path):
     h = hashlib.sha256()
-    with Path(path).open("rb") as stream:
+    with open_ledger(path, "rb") as stream:
         for data in iter(lambda: stream.read(1024 * 1024), b""):
             h.update(data)
     return h.hexdigest()
@@ -44,7 +44,7 @@ def ledger_bins(path, method, seed):
     accum = defaultdict(lambda: defaultdict(float))
     digest = hashlib.sha256()
     previous = -1
-    with path.open("rb") as stream:
+    with open_ledger(path, "rb") as stream:
         for line in stream:
             digest.update(line)
             r = json.loads(line)
@@ -182,7 +182,7 @@ def main():
                             maximum=float(values[keep].max())))
             if method != "mappo":
                 parent = resolve_result_path(config["local_results_path"]) / "maca"
-                matches = list(parent.glob(f"{config['name']}_seed{seed}_*/credit_episodes.jsonl"))
+                matches = list(parent.glob(f"{config['name']}_seed{seed}_*/credit_episodes.jsonl*"))
                 assert len(matches) == 1
                 print("READ", method, seed, matches[0].stat().st_size, flush=True)
                 rows, detail = ledger_bins(matches[0], method, seed)

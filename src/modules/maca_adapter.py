@@ -208,7 +208,7 @@ class MACAAdapter:
         self._validate_algorithm(args)
         if args.env == "gymma":
             self.env_adapter = LBFEnvAdapter(args, scheme, state_from_observations, state_from_board)
-        elif args.env in {"sc2", "smaclite"}:
+        elif args.env in {"sc2", "sc2v2", "smaclite"}:
             self.env_adapter = SMACEnvAdapter(args, scheme)
         elif args.env in {"overcooked", "Overcooked-episodic"}:
             self.env_adapter = OvercookedEnvAdapter(args, scheme)
@@ -320,7 +320,7 @@ class MACAAdapter:
             except (OSError, subprocess.CalledProcessError):
                 return None
         versions = {}
-        for name in ("torch", "numpy", "gymnasium", "lbforaging", "smac", "smaclite", "pysc2", "scikit-learn", "sacred"):
+        for name in ("torch", "numpy", "gymnasium", "lbforaging", "smac", "smacv2", "smaclite", "pysc2", "scikit-learn", "sacred"):
             try:
                 versions[name] = importlib.metadata.version(name)
             except importlib.metadata.PackageNotFoundError:
@@ -366,9 +366,11 @@ class MACAAdapter:
                 "teacher_discount": "none in cumulative prefix"}
                if self.config.score_kind == "cumulative_value_mean" else {}),
             "sign_condition": "each_scored_trajectory_raw_return",
-            "true_cf": ({"rollouts_per_agent": self.config.true_cf_samples, "ego_policy": "uniform_all_six_actions",
+            "true_cf": ({"rollouts_per_agent": self.config.true_cf_samples,
+                         "ego_policy": ("uniform_available_actions" if self.is_smac else "uniform_all_six_actions"),
                          "teammates": "reactive_current_stochastic_policy", "mixer": False,
-                         "horizon": "native_terminal_or_configured_limit", "initial_board": "factual"}
+                         "horizon": "native_terminal_or_configured_limit",
+                         "initial_board": ("native_episode_reset" if self.is_smac else "factual")}
                         if self.config.counterfactual_mode == "true" else None),
             "teacher_reward_units": (
                 "environment_rewards_in_previous_shaped_reward_units" if self.reward_standardization == "shaped"

@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -32,43 +33,78 @@ DEFAULT_STEPS = 5000000
 ALGORITHMS = {"mappo": "mappo", "qmix": "qmix", "maca": "maca_mappo_smac", "coma": "coma"}
 COLORS = {"mappo": "#2563eb", "qmix": "#16a34a", "maca_mappo_smac": "#dc2626", "coma": "#6b7280"}
 LABELS = {"mappo": "MAPPO", "qmix": "QMIX", "maca_mappo_smac": "MACA-MAPPO", "coma": "COMA"}
+BETA_PALETTE = ["#dc2626", "#ea580c", "#9333ea", "#0891b2", "#be123c", "#4f46e5"]
+SMAC_MAPS = [
+    "3m", "8m", "25m", "5m_vs_6m", "8m_vs_9m", "10m_vs_11m", "27m_vs_30m",
+    "MMM", "MMM2", "2s3z", "3s5z", "3s5z_vs_3s6z", "3s_vs_3z", "3s_vs_4z",
+    "3s_vs_5z", "1c3s5z", "2m_vs_1z", "corridor", "6h_vs_8z", "2s_vs_1sc",
+    "so_many_baneling", "bane_vs_bane", "2c_vs_64zg",
+]
+
+
+def _format_beta_tag(beta):
+    return f"b{str(beta).replace('.', 'p').replace('-', 'm')}"
 
 
 def killreward_jobs(args):
     """Algorithm-major job list (all maps/seeds of the first algorithm come first)."""
     smoke = getattr(args, "smoke", False)
+    cf_mode = getattr(args, "counterfactual_mode", "splice")
+    true_cf_samples = getattr(args, "true_cf_samples", 2)
+    betas = getattr(args, "betas", None) or [args.beta]
+    multi_beta = getattr(args, "betas", None) is not None
     jobs = []
     for name in args.algorithms:
         method = ALGORITHMS[name]
-        for job in jobs_for(SimpleNamespace(envs=["sc2"], maps=args.maps, algorithms=[method],
-                                            seeds=args.seeds, steps=args.steps, smoke=smoke)):
-            command = ["--env-config=sc2_killreward" if a == "--env-config=sc2" else a for a in job["command"]]
-            if args.device == "cuda":
-                command = [a.replace("use_cuda=False", "use_cuda=True") for a in command]
-            if not smoke:
-                command = ["log_interval=50000" if a.startswith("log_interval=") else a for a in command]
-            elif method == "maca_mappo_smac":
-                command = ["buffer_size=2" if a.startswith("buffer_size=") else a for a in command]
-            command += ["env_args.game_version='4.10'", "env_args.reward_kill_only=True"]
-            if method == "maca_mappo_smac":
-                command += [
-                    "maca.counterfactual_mode=splice",
-                    f"maca.score_kind={args.score_kind}",
-                    "maca.return_sign_switch=False",
-                    f"maca.beta={args.beta}",
-                    f"maca.beta_threshold={args.beta_threshold}",
-                    f"maca.beta_ramp={args.beta_ramp}",
-                    "maca.reward_standardization=environment",
-                ]
-                if smoke:
-                    command += ["maca.n_samples=2", "maca.fit_freq=2", "maca.mixer_epochs=1"]
-            job["command"] = command
-            job["config"] = effective_config(command)
-            identity = dict(config=job["config"],
-                            sc2path=os.environ.get("SC2PATH", str(ROOT / "3rdparty/StarCraftII")))
-            job["key"] = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:20]
-            job["reward_mode"] = "killonly"
-            jobs.append(job)
+        algo_betas = betas if method == "maca_mappo_smac" else [None]
+        for idx, beta_val in enumerate(algo_betas):
+            for job in jobs_for(SimpleNamespace(envs=["sc2"], maps=args.maps, algorithms=[method],
+                                                seeds=args.seeds, steps=args.steps, smoke=smoke)):
+                command = ["--env-config=sc2_killreward" if a == "--env-config=sc2" else a for a in job["command"]]
+                if args.device == "cuda":
+                    command = [a.replace("use_cuda=False", "use_cuda=True") for a in command]
+                if not smoke:
+                    command = ["log_interval=50000" if a.startswith("log_interval=") else a for a in command]
+                elif method == "maca_mappo_smac":
+                    command = ["buffer_size=2" if a.startswith("buffer_size=") else a for a in command]
+                command += ["env_args.game_version='4.10'", "env_args.reward_kill_only=True"]
+                if method == "maca_mappo_smac":
+                    command += [
+                        f"maca.counterfactual_mode={cf_mode}",
+                        f"maca.score_kind={args.score_kind}",
+                        "maca.return_sign_switch=False",
+                        f"maca.beta={beta_val}",
+                        f"maca.beta_threshold={args.beta_threshold}",
+                        f"maca.beta_ramp={args.beta_ramp}",
+                        "maca.reward_standardization=environment",
+                    ]
+                    if cf_mode == "true":
+                        command.append(f"maca.true_cf_samples={true_cf_samples}")
+                    if smoke:
+                        command += ["maca.n_samples=2", "maca.fit_freq=2", "maca.mixer_epochs=1"]
+                    variant_parts = []
+                    if cf_mode == "true":
+                        variant_parts.append(f"true_cf_k{true_cf_samples}")
+                    if multi_beta:
+                        variant_parts.append(_format_beta_tag(beta_val))
+                    if variant_parts:
+                        variant_method = f"{method}_{'_'.join(variant_parts)}"
+                        command.append(f"name={variant_method}")
+                        job["method"] = variant_method
+                        COLORS.setdefault(variant_method, BETA_PALETTE[idx % len(BETA_PALETTE)])
+                        label_parts = ["MACA-MAPPO"]
+                        if cf_mode == "true":
+                            label_parts.append(f"True-CF K={true_cf_samples}")
+                        if multi_beta or cf_mode == "true":
+                            label_parts.append(f"β={beta_val}")
+                        LABELS.setdefault(variant_method, " ".join(label_parts))
+                job["command"] = command
+                job["config"] = effective_config(command)
+                identity = dict(config=job["config"],
+                                sc2path=os.environ.get("SC2PATH", str(ROOT / "3rdparty/StarCraftII")))
+                job["key"] = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:20]
+                job["reward_mode"] = "killonly"
+                jobs.append(job)
     return jobs
 
 
@@ -124,24 +160,30 @@ def plot_results(jobs, output):
     fig.savefig(output / "learning_curves.png", dpi=150)
     plt.close(fig)
 
-    # One subplot per seed (win rate), rows = maps.
-    fig, axes = plt.subplots(len(maps), len(seeds), figsize=(4.5 * len(seeds), 3.8 * len(maps)),
-                             squeeze=False, sharex=True, sharey=True)
-    for r, map_name in enumerate(maps):
-        for c, seed in enumerate(seeds):
-            ax = axes[r][c]
-            for job, x, y in curves.get(("sc2-killonly", map_name, "test_battle_won_mean"), []):
-                if job["seed"] == seed:
-                    ax.plot(x, y, color=COLORS.get(job["method"]), label=LABELS.get(job["method"], job["method"]))
-            ax.set(title=f"{map_name} seed {seed}", xlim=(0, budget), ylim=(-0.02, 1.02))
-            ax.grid(True, alpha=0.25)
-            if ax.lines and c == len(seeds) - 1:
-                ax.legend(fontsize=7)
-    fig.supxlabel("environment steps")
-    fig.supylabel("test win rate")
-    fig.tight_layout()
-    fig.savefig(output / "per_seed_win_rate.png", dpi=150)
-    plt.close(fig)
+    # One subplot per seed (win rate and return), rows = maps.
+    for metric, ylabel, filename, ylim in (
+        ("test_battle_won_mean", "test win rate", "per_seed_win_rate.png", (-0.02, 1.02)),
+        ("test_return_mean", "test return", "per_seed_return.png", None),
+    ):
+        fig, axes = plt.subplots(len(maps), len(seeds), figsize=(4.5 * len(seeds), 3.8 * len(maps)),
+                                 squeeze=False, sharex=True, sharey=(ylim is not None))
+        for r, map_name in enumerate(maps):
+            for c, seed in enumerate(seeds):
+                ax = axes[r][c]
+                for job, x, y in curves.get(("sc2-killonly", map_name, metric), []):
+                    if job["seed"] == seed:
+                        ax.plot(x, y, color=COLORS.get(job["method"]), label=LABELS.get(job["method"], job["method"]))
+                ax.set(title=f"{map_name} seed {seed}", xlim=(0, budget))
+                if ylim is not None:
+                    ax.set_ylim(*ylim)
+                ax.grid(True, alpha=0.25)
+                if ax.lines and c == len(seeds) - 1:
+                    ax.legend(fontsize=7)
+        fig.supxlabel("environment steps")
+        fig.supylabel(ylabel)
+        fig.tight_layout()
+        fig.savefig(output / filename, dpi=150)
+        plt.close(fig)
 
     rows = []
     for (_, map_name, metric), series in curves.items():
@@ -171,7 +213,11 @@ def launch_in_tmux(args, parent):
                  "--seeds", *(str(s) for s in args.seeds), "--steps", str(args.steps),
                  "--max-parallel", str(args.max_parallel), "--device", args.device,
                  "--beta", str(args.beta), "--beta-threshold", str(args.beta_threshold),
-                 "--beta-ramp", str(args.beta_ramp), "--score-kind", args.score_kind]
+                 "--beta-ramp", str(args.beta_ramp), "--score-kind", args.score_kind,
+                 "--counterfactual-mode", args.counterfactual_mode,
+                 "--true-cf-samples", str(args.true_cf_samples)]
+    if args.betas:
+        forwarded += ["--betas", *(str(b) for b in args.betas)]
     if args.output:
         forwarded += ["--output", str(resolve_result_path(args.output))]
     if args.start_at:
@@ -193,20 +239,42 @@ def launch_in_tmux(args, parent):
     return 0
 
 
+def _latest_checkpoint_dir(output, job):
+    models_dir = output / "models"
+    if not models_dir.is_dir():
+        return None
+    prefix = f"{job['method']}_seed{job['seed']}_{job['map']}_"
+    best = None
+    best_step = -1
+    for candidate in models_dir.iterdir():
+        if not candidate.is_dir() or not candidate.name.startswith(prefix):
+            continue
+        steps = [int(p.name) for p in candidate.iterdir()
+                 if p.is_dir() and p.name.isdigit() and any(p.glob("*.th"))]
+        if steps and max(steps) > best_step:
+            best_step = max(steps)
+            best = candidate
+    return best
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--algorithms", nargs="+", choices=list(ALGORITHMS), default=["mappo", "qmix", "maca", "coma"],
                         help="Queue order (algorithm-major)")
-    parser.add_argument("--maps", nargs="+", choices=["3m", "2s3z"], default=["3m", "2s3z"])
+    parser.add_argument("--maps", nargs="+", choices=SMAC_MAPS, default=["3m", "2s3z"])
     parser.add_argument("--seeds", nargs="+", type=int, default=list(DEFAULT_SEEDS))
     parser.add_argument("--steps", type=int, default=None, help=f"Default {DEFAULT_STEPS} (240 with --smoke)")
     parser.add_argument("--max-parallel", type=int, default=6)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument("--beta", type=float, default=0.1)
+    parser.add_argument("--betas", nargs="+", type=float, default=None,
+                        help="Optional list of MACA beta values to sweep in one suite")
     parser.add_argument("--beta-threshold", type=float, default=-0.01)
     parser.add_argument("--beta-ramp", type=float, default=0.35)
     parser.add_argument("--score-kind", default="cumulative_value_mean",
                         choices=["cumulative_value_mean", "negative_mean_gae", "mean_value", "initial_td_mean"])
+    parser.add_argument("--counterfactual-mode", default="splice", choices=["splice", "true"])
+    parser.add_argument("--true-cf-samples", type=int, default=2)
     parser.add_argument("--tmux", action="store_true")
     parser.add_argument("--tmux-session", default="epymarl-maca")
     parser.add_argument("--tmux-window", default="smac-killreward")
@@ -223,6 +291,8 @@ def main(argv=None):
         parser.error("--steps and --max-parallel must be positive")
     if any(len(set(v)) != len(v) for v in (args.algorithms, args.maps, args.seeds)):
         parser.error("Algorithms, maps and seeds must be unique")
+    if args.betas is not None and len(set(args.betas)) != len(args.betas):
+        parser.error("--betas values must be unique")
     if args.dry_run and args.tmux:
         parser.error("Use --dry-run separately from --tmux")
     if args.start_at:
@@ -278,6 +348,9 @@ def main(argv=None):
                 continue
             method_id = f"{job['map']}_{job['method']}_{job['key']}"
             command = job["command"] + ["label=smac_baseline_" + job["key"], f"local_results_path={output}"]
+            ckpt_dir = _latest_checkpoint_dir(output, job)
+            if ckpt_dir is not None:
+                command.append(f"checkpoint_path={ckpt_dir}")
             pending.append(Job(method_id, job["seed"], command, job["budget_steps"]))
             lookup[method_id] = job
 
@@ -286,7 +359,12 @@ def main(argv=None):
 
         def on_complete(pool_job):
             job = lookup[pool_job.method]
-            run = completed(job)
+            run = None
+            for _ in range(20):
+                run = completed(job)
+                if run is not None:
+                    break
+                time.sleep(0.5)
             if run is None:
                 raise RuntimeError(f"Trainer exited without completed Sacred record: {pool_job.method}")
             statuses[job["key"]].update(status="completed", sacred_path=str(run))
@@ -309,6 +387,8 @@ def main(argv=None):
                     row["status"] = "incomplete"
             save_status()
             plot_results(jobs, output)
+    if (output / "auc_summary.txt").exists():
+        print((output / "auc_summary.txt").read_text(), flush=True)
     print(f"Results: {output}", flush=True)
     return 0
 

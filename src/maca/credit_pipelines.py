@@ -424,7 +424,7 @@ def load_random_trajectory_bank(config, path, require_actions=False):
     """Cache uniform joint-policy donor states/actions without disturbing training RNG."""
     path = Path(path)
     if getattr(config, "env_family", "lbf") in ("smac", "overcooked"):
-        from envs import REGISTRY as env_REGISTRY, register_smac
+        from envs import REGISTRY as env_REGISTRY, register_smac, register_smacv2
         metadata = {
             "schema": ("overcooked-uniform-avail-pre-action-v1"
                        if config.smac_env == "overcooked" else "smac-uniform-avail-pre-action-v1"),
@@ -448,6 +448,8 @@ def load_random_trajectory_bank(config, path, require_actions=False):
         np_state, torch_state = np.random.get_state(), torch.random.get_rng_state()
         if config.smac_env == "sc2":
             register_smac()
+        elif config.smac_env == "sc2v2":
+            register_smacv2()
         env_kwargs = dict(config.smac_env_args)
         env_kwargs["seed"] = config.seed + 3_000_003
         env_kwargs["common_reward"] = True
@@ -456,7 +458,7 @@ def load_random_trajectory_bank(config, path, require_actions=False):
         episodes = []
         try:
             for episode in range(config.n_samples):
-                if config.smac_env == "sc2":
+                if config.smac_env in {"sc2", "sc2v2"}:
                     env.reset()
                 else:
                     env.reset(seed=config.seed + 3_000_003 + episode)

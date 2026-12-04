@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm
 import numpy as np
 
-from experiment_paths import ROOT, create_run_directory, describe_jobs, resolve_result_path
+from experiment_paths import ROOT, create_run_directory, describe_jobs, open_ledger, resolve_ledger_path, resolve_result_path
 
 
 DEFAULT_METADATA = [
@@ -52,7 +52,7 @@ def selected_sources(metadata_paths):
             config_path = resolve_result_path(row["config"])
             config = json.loads(config_path.read_text())
             checkpoint = resolve_result_path(row["checkpoint"])
-            ledger = checkpoint.parents[2] / "maca" / checkpoint.parent.name / "credit_episodes.jsonl"
+            ledger = resolve_ledger_path(checkpoint.parents[2] / "maca" / checkpoint.parent.name / "credit_episodes.jsonl")
             if not ledger.exists():
                 raise FileNotFoundError(ledger)
             key = str(ledger)
@@ -70,9 +70,10 @@ def load_predictions(source):
     rows, missing = [], 0
     digest = hashlib.sha256()
     last_episode, last_step = -1, -1
-    for line in Path(source["ledger"]).open("rb"):
-        digest.update(line)
-        row = json.loads(line)
+    with open_ledger(source["ledger"], "rb") as stream:
+        for line in stream:
+            digest.update(line)
+            row = json.loads(line)
         episode, step = int(row["episode"]), int(row["t_env"])
         if episode != last_episode + 1 or step < last_step:
             raise ValueError("Episode ledger is not contiguous and chronological")
